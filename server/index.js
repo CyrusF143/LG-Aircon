@@ -124,7 +124,10 @@ app.use((req, res, next) => {
         // aliases we offer in Settings (which currently resolve to a
         // thinking-enabled model) — so tool calls failed outright. We don't
         // need extended thinking for Q&A/widget rendering, so disable it.
-        providerOptions: { google: { thinkingConfig: { thinkingBudget: 0 } } },
+        // "-lite" models don't support thinkingConfig at all — sending it
+        // gets a flat 400 "Request contains an invalid argument" back, so
+        // only apply this to models that actually support thinking.
+        ...(model.includes('lite') ? {} : { providerOptions: { google: { thinkingConfig: { thinkingBudget: 0 } } } }),
         prompt:
           'You are a friendly AC energy advisor. When presenting data that fits a chart or table ' +
           '(comparisons, trends, breakdowns, or more than ~4 columns), call the matching rendering tool ' +

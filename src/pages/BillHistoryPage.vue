@@ -78,7 +78,7 @@
           <q-item v-for="bill in bills" :key="bill.id" class="q-py-sm">
             <q-item-section>
               <q-item-label class="text-caption text-grey-7">
-                <q-icon name="date_range" size="xs" class="q-mr-xs" />{{ bill.dateRange }}
+                <q-icon name="date_range" size="xs" class="q-mr-xs" />{{ formatDateRange(bill.dateRange) }}
               </q-item-label>
               <q-item-label class="text-caption text-grey-5">{{ formatSavedAt(bill.savedAt) }}</q-item-label>
             </q-item-section>
@@ -111,7 +111,7 @@
                 <div>
                   <div class="bc-title">AC Device Usage Cost</div>
                   <div class="bc-date">
-                    <q-icon name="date_range" size="13px" class="q-mr-xs" />{{ bill.dateRange }}
+                    <q-icon name="date_range" size="13px" class="q-mr-xs" />{{ formatDateRange(bill.dateRange) }}
                   </div>
                 </div>
                 <div class="bc-saved">{{ formatSavedAt(bill.savedAt) }}</div>
@@ -192,7 +192,7 @@
                   :cx="getChartX(index)" :cy="getChartY(bill.calculatedBill)"
                   r="4" fill="#43a047" stroke="white" stroke-width="2"
                 >
-                  <title>{{ bill.dateRange }}: ₱{{ bill.calculatedBill }}</title>
+                  <title>{{ formatDateRange(bill.dateRange) }}: ₱{{ bill.calculatedBill }}</title>
                 </circle>
               </svg>
             </div>
@@ -207,7 +207,7 @@
       <q-card style="min-width: 280px">
         <q-card-section>
           <div class="text-h6">Delete Bill Record?</div>
-          <div class="text-caption text-grey-7 q-mt-xs">{{ billToDelete?.dateRange }}</div>
+          <div class="text-caption text-grey-7 q-mt-xs">{{ formatDateRange(billToDelete?.dateRange) }}</div>
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat label="Cancel" color="grey" v-close-popup />
@@ -288,7 +288,7 @@ const downloadCardImage = async (bill) => {
     <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px">
       <div>
         <div style="font-size:15px;font-weight:700;color:#1a1a1a;margin-bottom:3px">AC Device Usage Cost</div>
-        <div style="font-size:12px;color:#777;display:flex;align-items:center;gap:4px">📅 ${bill.dateRange}</div>
+        <div style="font-size:12px;color:#777;display:flex;align-items:center;gap:4px">📅 ${formatDateRange(bill.dateRange)}</div>
       </div>
       <div style="font-size:11px;color:#aaa;text-align:right">${formatSavedAt(bill.savedAt)}</div>
     </div>
@@ -356,6 +356,26 @@ const formatSavedAt = (iso) => {
   if (!iso) return '';
   const d = new Date(iso);
   return d.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
+
+// Bills store dateRange as raw "YYYY/MM/DD – YYYY/MM/DD" (or "YYYY/MM – YYYY/MM"
+// for monthly periods) — reformatted here for display only, so existing saved
+// records get the nicer format too without needing a data migration.
+const formatDateRange = (range) => {
+  if (!range) return '';
+  const formatPart = (part) => {
+    const segments = part.split('/').map(Number);
+    if (segments.length === 3) {
+      const [y, m, d] = segments;
+      return new Date(y, m - 1, d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+    if (segments.length === 2) {
+      const [y, m] = segments;
+      return new Date(y, m - 1, 1).toLocaleDateString('en-PH', { month: 'short', year: 'numeric' });
+    }
+    return part;
+  };
+  return range.split('–').map(part => formatPart(part.trim())).join(' – ');
 };
 
 const fetchBills = async () => {

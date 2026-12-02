@@ -7,6 +7,7 @@ import { CopilotRuntime, copilotRuntimeNodeExpressEndpoint } from '@copilotkit/r
 // BuiltInAgent is only exported from the /v2 subpath in this version, even
 // though the v1 CopilotRuntime (imported above) accepts it via `agents`.
 import { BuiltInAgent } from '@copilotkit/runtime/v2';
+import { registerLgEnergyRoutes } from './lgEnergyRecorder.js';
 
 const app = express();
 app.use(cors());
@@ -35,6 +36,10 @@ app.get('/api/supabase-keepalive', async (req, res) => {
 const KNOWLEDGE_BUCKET = 'knowledge-docs';
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY);
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
+
+// AC energy recorder (5-min readings for solar-aware billing) — see
+// server/lgEnergyRecorder.js and docs/ac-solar-billing-plan.md.
+registerLgEnergyRoutes(app, supabase);
 
 async function ensureKnowledgeBucket() {
   const { data: buckets, error } = await supabase.storage.listBuckets();

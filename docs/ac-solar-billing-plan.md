@@ -1,7 +1,16 @@
 # Plan: AC Billing with Solar (5-minute AC energy recorder)
 
-> Status: **DRAFT, awaiting approval**. Nothing below is built yet.
-> Date: 2026-12-02
+> Status: **Phase 1 DONE and live on Render** (since 2026-12-02, ~4:50 PM Manila).
+> Phase 2 (verification) waiting for the first night of AC use. Phases 3–4 not started.
+> Created: 2026-12-02 · Last updated: 2026-12-02
+
+| Phase | Status |
+|---|---|
+| 1. 5-minute recorder | ✅ Built, tested, deployed, polling every 5 min |
+| 2. Verify update rate / lag / accuracy | ⏳ Waiting for AC use (night of Dec 2) |
+| 3. Solar data proxy | ⛔ Blocked: needs the solar API cURL |
+| 4. Billing calculation + UI | ⏸ Not started (needs Phases 2–3) |
+| 5. Extras | ⏸ Optional, later |
 
 ---
 
@@ -45,9 +54,9 @@ A daily-average split gets this wrong. The calculation has to work **slot by slo
 |---|---|
 | **Frontend** (Vue/Quasar) | Calls the LG API **directly from the browser** with the PAT. Bill calculator: [src/components/BillCalculatorModal.vue](../src/components/BillCalculatorModal.vue) |
 | **Firebase** | Auth; Realtime Database (`users/{uid}/credentials`, `aiSettings`); Firestore (`users/{uid}/bills`, `knowledgeDocs`) |
-| **Render** (`server/`) | Express server: AI chat (`/api/copilotkit`), Knowledge Base file routes, `/health` |
-| **Supabase** | Storage bucket `knowledge-docs` only (raw Knowledge Base files) |
-| **UptimeRobot** | Pings `/health` (keeps Render awake) and `/api/supabase-keepalive` (daily) |
+| **Render** (`server/`) | Express server: AI chat (`/api/copilotkit`), Knowledge Base file routes, `/health`, **and now the AC energy recorder (`/api/lg-energy/*`)** |
+| **Supabase** | Storage bucket `knowledge-docs` (raw Knowledge Base files), **and now the recorder tables `ac_energy_readings` + `ac_poll_state`** |
+| **UptimeRobot** | **"LG AC energy poll"** monitor every 5 min (takes a reading + keeps Render awake); `/api/supabase-keepalive` daily; old `/health` monitor **paused** |
 
 The recorder must run **without a browser open**, so it goes on the **Render server**, and its data goes in **Supabase (Postgres)**. The server already has the Supabase client and key, and SQL makes adding up the readings easy.
 
@@ -75,31 +84,60 @@ Render server ──► Supabase readings
 
 ---
 
-## 5. Phase 1: the 5-minute recorder
+## 5. Phase 1: the 5-minute recorder ✅ DONE
 
-### 5.1 Supabase tables
+### 5.0 What was built
+
+| File | What it is |
+|---|---|
+| [server/lgEnergyRecorder.js](../server/lgEnergyRecorder.js) | The recorder: poll logic (`computePollUpdate`, pure and unit-tested), LG API call, and the two routes |
+| [server/index.js](../server/index.js) | Two lines: import + `registerLgEnergyRoutes(app, supabase)` |
+| [server/sql/ac_energy_recorder.sql](../server/sql/ac_energy_recorder.sql) | Table creation script (already run in Supabase) |
+| [server/.env.example](../server/.env.example) | Placeholders for all recorder variables |
+
+**Routes**
+
+| Route | Purpose |
+|---|---|
+| `GET /api/lg-energy/poll?key=<POLL_SECRET>` | Takes one reading; called by UptimeRobot every 5 min |
+| `GET /api/lg-energy/readings?key=<POLL_SECRET>&date=YYYY-MM-DD` | Lists the stored rows and their total for one day (used for the Phase 2 checks) |
+
+Both routes return `401 Unauthorized` without the right key, and `500 Missing env vars: …` if any setting is missing. A failed LG or Supabase call returns `502`, so UptimeRobot marks the monitor **down** and emails an alert.
+
+**Tests done (2026-12-02)**
+- 7 unit scenarios for the poll logic all pass: first run (baseline), normal increase, no change, a decrease, midnight rollover, a late update for yesterday after midnight, and a long outage.
+- Live local test against the real aircon and Supabase: the first poll stored Dec 1 = **932 Wh** as a baseline row, which matches the ThinQ app's 0.93 kWh. The second poll stored nothing, which is correct.
+- On Render: the poll URL returns `"ok":true`, and UptimeRobot's checks show up in `ac_poll_state` (last poll a few minutes old).
+
+### 5.1 Supabase tables ✅ created
+
+Script: [server/sql/ac_energy_recorder.sql](../server/sql/ac_energy_recorder.sql) (run in Supabase project `lg-aircon-storage`).
 
 ```sql
 -- One row per check window in which the AC used energy (delta > 0).
-create table ac_energy_readings (
+create table if not exists ac_energy_readings (
   id            bigserial primary key,
   device_id     text        not null,
-  used_date     date        not null,          -- LG's day (Asia/Manila) the total belongs to
-  total_wh      integer     not null,          -- LG's running total for used_date at this check
-  delta_wh      integer     not null,          -- energy used since the previous check
-  window_start  timestamptz not null,          -- previous check time
-  window_end    timestamptz not null,          -- this check time
-  is_baseline   boolean     not null default false  -- true = first reading of a day with no prior data (timing unknown)
+  used_date     date        not null,               -- LG's day (local time) the total belongs to
+  total_wh      integer     not null,               -- LG's running total for used_date at this check
+  delta_wh      integer     not null,               -- energy used since the previous check
+  window_start  timestamptz not null,               -- previous check time
+  window_end    timestamptz not null,               -- this check time
+  is_baseline   boolean     not null default false  -- first reading of a day with no prior data (timing unknown)
 );
-create index on ac_energy_readings (device_id, window_end);
-create index on ac_energy_readings (device_id, used_date);
+create index if not exists ac_energy_readings_device_end_idx  on ac_energy_readings (device_id, window_end);
+create index if not exists ac_energy_readings_device_date_idx on ac_energy_readings (device_id, used_date);
 
 -- Remembers the last check so we know each window's start time, including after a server restart.
-create table ac_poll_state (
+create table if not exists ac_poll_state (
   device_id     text primary key,
   last_poll_at  timestamptz not null,
-  last_totals   jsonb       not null           -- e.g. {"2026-12-01": 932, "2026-12-02": 54}
+  last_totals   jsonb       not null                -- e.g. {"2026-12-01": 932, "2026-12-02": 54}
 );
+
+-- RLS on with no policies: only the server's secret key can read/write.
+alter table ac_energy_readings enable row level security;
+alter table ac_poll_state      enable row level security;
 ```
 
 **Storage estimate:** about 96 rows for a 9 PM–5 AM night, about 3k rows a month. This is small compared with the free plan's 500 MB.
@@ -126,20 +164,32 @@ On each call:
 - An energy increase for *yesterday* that LG publishes after midnight is assigned to the **last slot of that day**: the window end is clamped to 23:59:59 of `used_date`.
 - Every call reads from and writes to Supabase, which also keeps the Supabase project from pausing.
 
-### 5.3 Render environment variables
+### 5.3 Environment variables ✅ set (local `server/.env` and Render)
+
+Nothing is hardcoded in the recorder. Every LG endpoint, key and ID comes from these:
 
 | Variable | Value |
 |---|---|
+| `LG_BASE_URL` | `https://api-kic.lgthinq.com` (South/East Asia & Pacific region) |
+| `LG_API_KEY` | The fixed `x-api-key` from LG's ThinQ Connect docs |
+| `LG_CLIENT_ID` | `lg-energy-recorder-001` (any unique client name) |
 | `LG_PAT_TOKEN` | The same PAT the app uses. The server can't read Firebase, so it needs its own copy. **If the PAT is ever replaced, update it here too.** |
 | `LG_COUNTRY` | `PH` |
 | `LG_DEVICE_ID` | The aircon's `deviceId` (from `GET /devices`) |
-| `POLL_SECRET` | Any long random string |
+| `POLL_SECRET` | Long random string; must match the `?key=` in the UptimeRobot URL |
+| `RECORDER_TIME_ZONE` | `Asia/Manila` (LG's "today" is in local time) |
+| `RECORDER_UTC_OFFSET` | `+08:00` (used for day boundaries; zone must not use DST) |
 | `SUPABASE_URL` / `SUPABASE_SECRET_KEY` | Already set |
 
-### 5.4 UptimeRobot
+**Lessons learned**
+- **Write values with no quotes and no trailing `;`.** `LG_API_KEY='…';` made dotenv keep the quotes and semicolon, and LG answered **401**. The same applies on Render.
+- **Never leave `POLL_SECRET` as the `.env.example` placeholder.** That file is committed, so anyone could trigger polls or read the readings. It was replaced with a random 40-character key.
 
-- Change the existing `/health` monitor to `https://lg-aircon.onrender.com/api/lg-energy/poll?key=<POLL_SECRET>`, **every 5 minutes**. It still keeps Render awake.
-- The `/api/supabase-keepalive` monitor can stay. It's no longer needed but does no harm.
+### 5.4 UptimeRobot ✅ set up
+
+- New monitor **"LG AC energy poll"**: HTTP GET `https://lg-aircon.onrender.com/api/lg-energy/poll?key=<POLL_SECRET>`, **every 5 minutes**, email alerts on. It also keeps Render awake. It's named so the secret doesn't show in alerts.
+- The old `/health` monitor is **paused** (no longer needed).
+- The `/api/supabase-keepalive` monitor (daily) is kept. It's redundant now, since every poll uses Supabase, but harmless.
 
 ### 5.5 Free-plan check
 
@@ -154,7 +204,11 @@ On each call:
 
 ---
 
-## 6. Phase 2: verify (1–2 nights with the AC on)
+## 6. Phase 2: verify (1–2 nights with the AC on) ⏳ NEXT
+
+**Current data (2026-12-02, 4:52 PM):** one baseline row for Dec 1 (932 Wh). Dec 2 = 0 Wh so far, because the AC hasn't run yet. Recording started at about 4:50 PM Dec 2, so **Dec 2 evening onward is the first measured period.**
+
+How to check: open `/api/lg-energy/readings?key=<POLL_SECRET>&date=YYYY-MM-DD`, or ask Claude to query Supabase.
 
 Check against the saved data:
 
@@ -241,18 +295,19 @@ Check: solar meter grid import 296 kWh vs bill 300 kWh ✅
 | 1 | Solar API: cURL for `getEnergyDataDay`, vendor name, how the token is obtained and whether it expires | Phase 3 |
 | 2 | **Net metering:** do we export power to the grid? If so, does the bill show net kWh, and should export credit count? | Phase 4 |
 | 3 | Is the frontend hosted somewhere that needs the new server URL or config? | Phase 4 |
-| 4 | Is the Render service the only always-on free service on the account (750 h limit)? | Phase 1 |
+| 4 | Is the Render service the only always-on free service on the account (750 h limit)? | Keeping the recorder running all month |
 | 5 | Confirm Phase 2 results (update rate, lag, accuracy) | Phase 4 accuracy |
+| 6 | Should the frontend's hardcoded LG `x-api-key` (5 files, e.g. `DeviceDashboard.vue`) also move to env config? It's a public fixed key from LG's docs. | Nothing (cleanup) |
 
 ---
 
 ## 11. Rollout order and what the owner does
 
-| Step | Who | What |
-|---|---|---|
-| 1 | Claude | Build Phase 1 (recorder route + SQL), test locally against the real AC |
-| 2 | Owner | Run the SQL in Supabase; add `LG_PAT_TOKEN`, `LG_COUNTRY`, `LG_DEVICE_ID`, `POLL_SECRET` on Render; deploy |
-| 3 | Owner | Point the UptimeRobot monitor at the poll URL (5 min) |
-| 4 | Both | Phase 2 verification after 1–2 nights |
-| 5 | Owner → Claude | Send the solar cURL → Claude builds Phase 3 |
-| 6 | Claude | Build Phase 4 (billing route + UI) |
+| Step | Who | What | Status |
+|---|---|---|---|
+| 1 | Claude | Build Phase 1 (recorder route + SQL), test locally against the real AC | ✅ Done 2026-12-02 |
+| 2 | Owner | Run the SQL in Supabase; add the 9 recorder variables on Render; deploy | ✅ Done 2026-12-02 |
+| 3 | Owner | Point UptimeRobot at the poll URL (5 min); pause `/health` | ✅ Done 2026-12-02 |
+| 4 | Both | Phase 2 verification after 1–2 nights | ⏳ Next (Dec 3) |
+| 5 | Owner → Claude | Send the solar cURL → Claude builds Phase 3 | ⛔ Waiting on cURL |
+| 6 | Claude | Build Phase 4 (billing route + UI) | ⏸ After 4–5 |

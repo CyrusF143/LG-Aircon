@@ -8,6 +8,7 @@ import { CopilotRuntime, copilotRuntimeNodeExpressEndpoint } from '@copilotkit/r
 // though the v1 CopilotRuntime (imported above) accepts it via `agents`.
 import { BuiltInAgent } from '@copilotkit/runtime/v2';
 import { registerLgEnergyRoutes } from './lgEnergyRecorder.js';
+import { registerAcHourlyRoutes } from './acHourlyEnergy.js';
 
 const app = express();
 app.use(cors());
@@ -40,6 +41,11 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 
 // AC energy recorder (5-min readings for solar-aware billing) — see
 // server/lgEnergyRecorder.js and docs/ac-solar-billing-plan.md.
 registerLgEnergyRoutes(app, supabase);
+
+// Hourly AC energy: LG's private API first (live), saved copy in Supabase as
+// fallback, recorder as last resort; plus the profile's "LG account" routes.
+// See server/acHourlyEnergy.js and docs/ac-solar-billing-plan.md.
+registerAcHourlyRoutes(app, supabase);
 
 async function ensureKnowledgeBucket() {
   const { data: buckets, error } = await supabase.storage.listBuckets();

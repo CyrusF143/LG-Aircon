@@ -58,6 +58,10 @@ export default defineConfig((ctx) => {
           (ctx.dev
             ? 'http://localhost:4000/api/knowledge'
             : 'https://lg-aircon.onrender.com/api/knowledge'),
+        // Hourly AC energy + LG account routes (server/acHourlyEnergy.js)
+        AC_ENERGY_SERVER_URL:
+          process.env.AC_ENERGY_SERVER_URL ||
+          (ctx.dev ? 'http://localhost:4000' : 'https://lg-aircon.onrender.com'),
       },
       // rawDefine: {}
       // ignorePublicFolder: true,

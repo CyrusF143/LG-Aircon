@@ -1,12 +1,14 @@
 # Plan: AC Billing with Solar (5-minute AC energy recorder)
 
 > Status: **Phase 1 DONE and live on Render** (since 2026-12-02, ~4:50 PM Manila).
-> Phase 2 (verification) waiting for the first night of AC use. Phases 3–4 not started.
-> Created: 2026-12-02 · Last updated: 2026-12-02
+> **Phase 1b (hourly data from LG's private API, main source) built 2026-12-03**, waiting for the SQL + live test + deploy.
+> Phases 3–4 not started.
+> Created: 2026-12-02 · Last updated: 2026-12-03
 
 | Phase | Status |
 |---|---|
-| 1. 5-minute recorder | ✅ Built, tested, deployed, polling every 5 min |
+| 1. 5-minute recorder | ✅ Built, tested, deployed, polling every 5 min. **Now the backup source.** |
+| 1b. Hourly energy from LG's private API (main source) | 🔨 Built + unit-tested; needs SQL, live test, Render settings |
 | 2. Verify update rate / lag / accuracy | ⏳ Waiting for AC use (night of Dec 2) |
 | 3. Solar data proxy | ⛔ Blocked: needs the solar API cURL |
 | 4. Billing calculation + UI | ⏸ Not started (needs Phases 2–3) |
@@ -39,12 +41,12 @@ A daily-average split gets this wrong. The calculation has to work **slot by slo
 | Question | Answer |
 |---|---|
 | Does LG's public ThinQ Connect API offer hourly energy? | **No.** The official docs list `period` as `"DAILY"` or `"MONTHLY"` only. We also tested `HOURLY`, `HOUR`, `TIME`, `QUARTER_HOURLY`, `MINUTELY` and `WEEKLY` against our device, and all returned `400 / 1102 Unacceptable parameters`. |
-| Then where do the ThinQ app's hourly bars come from? | LG's **private** app API. A community integration that used it (ha-smartthinq-sensors) was reportedly **blocked by LG around May 2026**. It also needs the LG account password, not a PAT. **We won't use it.** |
+| Then where do the ThinQ app's hourly bars come from? | LG's **private** app API. ~~We won't use it.~~ **Updated 2026-12-03: found and working, now the main source** (see §5b). Found by decompiling the ThinQ app (5.2.16231) and its AC screen module (GAM-20). It needs the LG account password, not a PAT, and is undocumented, so the recorder stays as backup. The community integrations that "got blocked" were sending an old fixed client id and the wrong parameters. |
 | Is there an official way to get detail within a day? | **Yes.** LG updates **today's** DAILY total during the day, **about every 5 minutes** (reported by the open-source `lg-airco-logger` project, tested 2026-11-06). Saving the total every 5 minutes and subtracting the previous value gives the AC's kWh per 5-minute window. |
 | Does the solar system give time-of-day data? | **Yes.** `getEnergyDataDay` returns 5-minute curves in W: `loadMap`, `gridBuyMap`, `solarMap`, `batMap`, plus daily totals (`loadTotal`, `gridBuyTotal`, `solarTotal`, …). Sample: [public/sample data/data.json](../public/sample%20data/data.json) |
 | Does the AC's live state include power (W)? | **No.** `/devices/{id}/state` has the on/off mode, job mode and temperatures, but no watts. |
 
-**Limitation:** the recorder can only measure from the day it starts. Billing periods before that fall back to a daily-average estimate and are marked as such.
+**Limitation (recorder):** the recorder can only measure from the day it starts. The hourly LG data (§5b) removes this limit: LG has this AC's hourly history back to **December 2025**.
 
 ---
 
@@ -201,6 +203,86 @@ Nothing is hardcoded in the recorder. Every LG endpoint, key and ID comes from t
 | Supabase free | 500 MB database | About 3k rows a month ✅ |
 
 **Optional upgrade:** [cron-job.org](https://cron-job.org) (free) can call the poll URL **every minute** for more exact timing. Decide after Phase 2.
+
+---
+
+## 5b. Phase 1b: hourly energy from LG's private API (main source) 🔨 BUILT
+
+### 5b.1 The request (verified 2026-12-03)
+
+```
+GET {thinq2Uri}/service/aircon/{v2DeviceId}/energy-history?period=hour&startDate=YYYY-MM-DD&endDate=YYYY-MM-DD&saveEnergyYn=N
+```
+
+- Read **`periodicEnergyData`** (Wh per hour) and `periodicTimeData` (seconds running). `energyData` is always `"0"` on this AC (it uses LG's "new graph packet protocol").
+- **Never add `type=period`** (the open-source projects do): LG then answers all zeros.
+- `period=day` and `period=month` work over long ranges in one call (daily totals match the official API exactly).
+- LG answers **zeros, not "no data"**, for any date. This AC's history starts **December 2025**.
+- The v2 device id (`246ebe14-…`) is different from ThinQ Connect's `LG_DEVICE_ID`.
+- Check: Dec 1 2026 = 221+190+182+152+151+36 = **932 Wh**, the same as the ThinQ app's graph and the official DAILY total.
+
+### 5b.2 How it behaves
+
+```
+Open a day in the app
+   │
+   ├─► 1. LG private API, live (main source)
+   │      success → shown as-is AND saved to Supabase (all 24 hours)
+   │      fail (blocked, wrong password, timeout, bad answer)
+   │        ▼
+   ├─► 2. Supabase saved LG hours (hours that were complete when saved)
+   │        ▼  for hours the saved copy doesn't have
+   └─► 3. Recorder 5-minute rows added up per hour (windows crossing an hour are split by time;
+          baseline rows with unknown timing are reported separately as "untimed")
+```
+
+- One source per hour, never added together. Each hour in the answer says `lg`, `supabase`, `recorder` or `none`.
+- LG is **not polled on a timer.** It's called when a day is opened, and by **Sync missing data** (profile menu → LG account). Sync first asks for monthly totals to find where the history starts, then daily totals (31 days per call); only days with AC use get an hourly call, AC-off days are saved as 24 zero hours. It skips days already complete, handles about 40 days per run, and the app repeats it until done.
+- A day is **final** once it was fetched at least 2 hours after it ended; Sync never refetches final days.
+
+### 5b.3 LG account (profile menu → "LG account")
+
+- The user enters the LG email + password once. The server signs in, then stores the password **and tokens encrypted** (AES-256-GCM with `LG_CREDENTIALS_KEY`, which lives only in the server environment) in Supabase `lg_v2_account`.
+- The access token (1 h) is **reused until it expires, then refreshed** (verified working). The saved password is used only if the refresh fails, and at most **once every 30 minutes**.
+- If LG blocks us (`9006`), LG isn't called for **6 hours** (saved data is used meanwhile). **Retry now** clears it.
+- If LG rejects the password, the state becomes **Needs reconnect** and nothing is retried until the user enters it again.
+- One LG account per server; only the Firebase user who connected it can read, sync or disconnect.
+- LG's request headers mirror the real app (per-install `x-client-id` registered with `POST service/users/client`). The old fixed `x-client-id` used by open-source code is what triggered `9006` blocks.
+
+### 5b.4 What was built
+
+| File | What it is |
+|---|---|
+| [server/lgThinqV2.js](../server/lgThinqV2.js) | LG private API client: sign-in (incl. the late-2026 `spx/signature` change), refresh, devices, energy history |
+| [server/lgAccount.js](../server/lgAccount.js) | Encrypted account storage, token reuse/refresh/re-login, 30-min sign-in limit, 6-h cooldown |
+| [server/acHourlyEnergy.js](../server/acHourlyEnergy.js) | Hourly read (LG → Supabase → recorder), save, Sync missing data, routes |
+| [server/secretBox.js](../server/secretBox.js) / [server/firebaseAuth.js](../server/firebaseAuth.js) | AES-256-GCM helper / Firebase ID-token check (no service account needed) |
+| [server/sql/ac_hourly_energy.sql](../server/sql/ac_hourly_energy.sql) | Tables `ac_hourly_energy`, `ac_hourly_days`, `lg_v2_account` |
+| [server/test/](../server/test/) | Unit tests (`npm test` in `server/`) |
+| [src/components/LgAccountDialog.vue](../src/components/LgAccountDialog.vue), [src/services/acEnergyApi.js](../src/services/acEnergyApi.js) | Profile menu → LG account: connect, status, retry, disconnect, Sync missing data |
+
+**Routes** (all need the Firebase ID token, `Authorization: Bearer …`)
+
+| Route | Purpose |
+|---|---|
+| `GET /api/lg-account/status` | Connected / paused / needs reconnect / not connected |
+| `POST /api/lg-account/connect` `{email, password}` | Sign in and save (encrypted) |
+| `POST /api/lg-account/disconnect` | Remove the account (saved energy data is kept) |
+| `POST /api/lg-account/retry` | Clear the cooldown and check LG |
+| `GET /api/ac-energy/hourly?date=YYYY-MM-DD` | One day's 24 hours with `source` per hour |
+| `POST /api/ac-energy/sync-missing` | One chunk of the backfill; repeat until `done` |
+
+**New settings** (local `server/.env` and Render): `LG_CREDENTIALS_KEY` (32 random bytes, base64; never change it, or the account must be reconnected) and `FIREBASE_PROJECT_ID` (`test-auth-c5a7a`). The LG email/password are **not** settings. Optional `RECORDER_STARTED_AT` (ISO time the 5-minute recorder started, `2026-12-02T17:00:00+08:00`): in the fallback, hours the recorder watched with no AC use show **0 Wh (recorder)** instead of "no data".
+
+Fallback details: the saved copy is found even when no LG account is connected. The recorder's untimed baseline energy is reported only when no saved LG hour is used for that day, because the saved hours already include it.
+
+### 5b.5 Still to do
+
+1. ~~Run the SQL in Supabase~~ ✅ done.
+2. ~~Live test locally~~ ✅ done (Dec 1 from LG = 932 Wh; LG "down" → same day from Supabase; one Sync chunk saved 39 days, history starts 2025-12-01).
+3. Add `LG_CREDENTIALS_KEY`, `FIREBASE_PROJECT_ID` and `RECORDER_STARTED_AT` to Render, deploy, connect from the app, run Sync missing data until done.
+4. Remove the test-only `LG_EMAIL` / `LG_PASSWORD` from the local `server/.env`.
+5. Later: an hourly chart in the dashboard, and Phase 4 billing reading `GET /api/ac-energy/hourly`.
 
 ---
 

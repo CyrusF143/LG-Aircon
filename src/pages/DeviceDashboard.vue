@@ -172,17 +172,17 @@
             <div class="energy-stat-divider" />
             <div class="energy-stat-chip">
               <div class="energy-stat-value" style="color:#86efac">{{ energyStats.average }}</div>
-              <div class="energy-stat-label">Avg / day</div>
+              <div class="energy-stat-label">{{ energyStats.avgLabel || 'Avg / day' }}</div>
             </div>
             <div class="energy-stat-divider" />
             <div class="energy-stat-chip">
               <div class="energy-stat-value" style="color:#d8b4fe">{{ energyStats.daysActive }}</div>
-              <div class="energy-stat-label">Days Active</div>
+              <div class="energy-stat-label">{{ energyStats.activeLabel || 'Days Active' }}</div>
             </div>
             <div class="energy-stat-divider" />
             <div class="energy-stat-chip">
               <div class="energy-stat-value" style="color:#fca5a5">{{ energyStats.maxDayKwh }}</div>
-              <div class="energy-stat-label">Peak kWh</div>
+              <div class="energy-stat-label">{{ energyStats.peakLabel || 'Peak kWh' }}</div>
             </div>
           </div>
         </div>
@@ -206,13 +206,107 @@
                 @update:model-value="onDateRangeChange" />
               <MonthRangePicker v-else-if="periodType === 'MONTHLY'" v-model="monthRangeModel"
                 @update:model-value="onMonthRangeChange" />
+              <q-date v-else-if="periodType === 'HOURLY'" v-model="hourlyDate" minimal :options="notFuture"
+                @update:model-value="onHourlyDateChange" />
             </div>
           </div>
 
           <!-- Right: Chart / List -->
           <div class="energy-chart-panel">
 
-            <div v-if="energyData.length > 0">
+            <!-- Hourly (one day, 24 hours) -->
+            <div v-if="periodType === 'HOURLY'">
+              <div class="energy-chart-toolbar">
+                <div class="energy-usage-label">
+                  <q-icon name="schedule" size="16px" class="q-mr-xs text-amber" />
+                  Hourly Usage · {{ hourlyTitle }}
+                </div>
+                <q-btn-toggle v-model="viewMode" toggle-color="primary" :options="[
+                  { label: 'Chart', value: 'chart' },
+                  { label: 'List', value: 'list' }
+                ]" size="sm" dense unelevated />
+              </div>
+
+              <div v-if="loadingHourly" class="energy-state-center">
+                <q-spinner size="40px" color="primary" />
+                <div class="q-mt-sm text-grey-6 text-caption">Loading hourly data...</div>
+              </div>
+
+              <div v-else-if="hourlyError" class="energy-state-center">
+                <q-icon name="error_outline" size="32px" color="negative" />
+                <div class="energy-empty-title">Couldn't load hourly data</div>
+                <div class="energy-empty-sub">{{ hourlyError }}</div>
+                <q-btn flat color="primary" icon="refresh" label="Try again" class="q-mt-sm" @click="fetchHourly" />
+              </div>
+
+              <template v-else-if="hourlyDay">
+                <div v-if="hourlyNotice" class="hourly-notice">
+                  <q-icon name="info" size="16px" class="q-mr-xs" />{{ hourlyNotice }}
+                </div>
+
+                <!-- Hourly list -->
+                <div v-if="viewMode === 'list'" class="energy-list-scroll">
+                  <div v-for="h in hourlyDay.hours" :key="h.hour" class="energy-list-row">
+                    <span class="energy-list-date hourly-list-hour">{{ hourRangeLabel(h.hour) }}</span>
+                    <div class="energy-list-bar-wrap">
+                      <q-linear-progress :value="hourlyMaxWh > 0 ? (h.energyWh || 0) / hourlyMaxWh : 0"
+                        :color="h.source === 'recorder' ? 'blue-4' : 'primary'" track-color="blue-1" size="8px"
+                        rounded class="energy-list-bar" />
+                    </div>
+                    <span class="hourly-list-source">{{ sourceLabel(h.source) }}</span>
+                    <q-badge :color="h.energyWh > 0 ? 'positive' : 'grey-5'"
+                      :label="h.energyWh == null ? 'No data' : kwh(h.energyWh) + ' kWh'" class="energy-list-badge" />
+                  </div>
+                </div>
+
+                <!-- Hourly bar chart -->
+                <div v-else ref="chartWrap" class="hourly-chart-wrap" @mouseleave="hoverHour = null">
+                  <svg class="hourly-chart" :width="HC.width" :height="HC.height" :viewBox="`0 0 ${HC.width} ${HC.height}`" role="img"
+                    :aria-label="`Hourly AC energy for ${hourlyTitle}`">
+                    <defs>
+                      <pattern id="recorderHatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                        <rect width="5" height="5" fill="#90caf9" />
+                        <line x1="0" y1="0" x2="0" y2="5" stroke="#1976d2" stroke-width="1.2" stroke-opacity="0.45" />
+                      </pattern>
+                    </defs>
+                    <g v-for="t in hourlyTicks" :key="'t' + t.wh">
+                      <line :x1="HC.left" :x2="HC.right" :y1="hourlyY(t.wh)" :y2="hourlyY(t.wh)"
+                        :stroke="t.wh === 0 ? '#cfd8e3' : '#eef2f7'" stroke-width="1" />
+                      <text :x="HC.left - 8" :y="hourlyY(t.wh) + 4" text-anchor="end" class="hc-axis">{{ t.label }}</text>
+                    </g>
+                    <text :x="HC.left - 8" y="12" text-anchor="end" class="hc-axis">kWh</text>
+                    <text v-if="hourlyMaxWh === 0" :x="(HC.left + HC.right) / 2" :y="(HC.top + HC.bottom) / 2"
+                      text-anchor="middle" class="hc-empty">{{ hasSource('none') ? 'No AC use recorded' : 'No AC use this day' }}</text>
+                    <rect v-if="hoverHour != null" :x="slotX(hoverHour)" :y="HC.top" :width="HC.slot"
+                      :height="HC.bottom - HC.top" fill="#1976d2" fill-opacity="0.06" />
+                    <g v-for="h in hourlyDay.hours" :key="'b' + h.hour">
+                      <path v-if="h.energyWh > 0" :d="barPath(h)"
+                        :fill="h.source === 'recorder' ? 'url(#recorderHatch)' : '#1976d2'" />
+                      <line v-else-if="h.energyWh == null" :x1="slotX(h.hour) + 4" :x2="slotX(h.hour) + HC.slot - 4"
+                        :y1="HC.bottom - 1" :y2="HC.bottom - 1" stroke="#bdbdbd" stroke-width="2" stroke-dasharray="2 2" />
+                      <rect :x="slotX(h.hour)" :y="HC.top" :width="HC.slot" :height="HC.bottom - HC.top + 16"
+                        fill="transparent" @mouseenter="hoverHour = h.hour" @click="hoverHour = h.hour" />
+                    </g>
+                    <text v-for="hr in [0, 3, 6, 9, 12, 15, 18, 21]" :key="'x' + hr" :x="slotX(hr) + HC.slot / 2"
+                      :y="HC.bottom + 18" text-anchor="middle" class="hc-axis">{{ shortHour(hr) }}</text>
+                  </svg>
+                  <div v-if="hoverInfo" class="hourly-tooltip" :style="{ left: hoverInfo.leftPct + '%' }">
+                    <div class="hourly-tooltip-title">{{ hoverInfo.range }}</div>
+                    <div class="hourly-tooltip-value">{{ hoverInfo.value }}</div>
+                    <div v-if="hoverInfo.runtime" class="hourly-tooltip-sub">{{ hoverInfo.runtime }}</div>
+                    <div class="hourly-tooltip-sub">{{ hoverInfo.source }}</div>
+                  </div>
+                </div>
+
+                <div class="hourly-legend">
+                  <span><i class="hl-swatch hl-lg" />{{ hourlyDay.source === 'lg' ? 'From LG' : 'Saved from LG' }}</span>
+                  <span v-if="hasSource('recorder')"><i class="hl-swatch hl-rec" />Recorder estimate</span>
+                  <span v-if="hasSource('none')"><i class="hl-swatch hl-none" />No data</span>
+                </div>
+              </template>
+            </div>
+
+            <div v-else-if="energyData.length > 0">
               <!-- Toolbar -->
               <div class="energy-chart-toolbar">
                 <div class="energy-usage-label">
@@ -227,7 +321,9 @@
 
               <!-- List View -->
               <div v-if="viewMode === 'list'" class="energy-list-scroll">
-                <div v-for="data in energyData" :key="data.fullDate" class="energy-list-row">
+                <div v-for="data in energyData" :key="data.fullDate" class="energy-list-row"
+                  :class="{ 'energy-list-row--link': canOpenDay }" @click="openHourly(data.fullDate)"
+                  :title="canOpenDay ? 'Show this day by hour' : undefined">
                   <span class="energy-list-date">{{ data.date }}</span>
                   <div class="energy-list-bar-wrap">
                     <q-linear-progress
@@ -256,8 +352,9 @@
                   <polygon :points="areaPoints" fill="rgba(25, 118, 210, 0.08)" />
                   <circle v-for="(data, index) in energyData" :key="'point-' + index"
                     :cx="getXPosition(index)" :cy="getYPosition(data.energy)"
-                    r="4" :fill="data.energy > 0 ? '#1976d2' : '#ccc'" stroke="white" stroke-width="2">
-                    <title>{{ data.date }}: {{ data.energyKwh }} kWh</title>
+                    r="4" :fill="data.energy > 0 ? '#1976d2' : '#ccc'" stroke="white" stroke-width="2"
+                    :style="canOpenDay ? 'cursor:pointer' : ''" @click="openHourly(data.fullDate)">
+                    <title>{{ data.date }}: {{ data.energyKwh }} kWh{{ canOpenDay ? ' (click for hours)' : '' }}</title>
                   </circle>
                 </svg>
               </div>
@@ -286,7 +383,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, nextTick } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import { useQuasar } from 'quasar';
 import { useDeviceStore } from 'src/stores/deviceStore';
@@ -294,6 +391,7 @@ import { useAuthStore } from 'src/stores/authStore';
 import ProfileMenu from 'src/components/ProfileMenu.vue';
 import BillCalculatorModal from 'src/components/BillCalculatorModal.vue';
 import MonthRangePicker from 'src/components/MonthRangePicker.vue';
+import { acEnergyApi } from 'src/services/acEnergyApi';
 
 const router = useRouter();
 const $q = useQuasar();
@@ -316,10 +414,13 @@ const deviceStatus = ref(null);
 const energyData = ref([]);
 const viewMode = ref('list');
 const periodType = ref('DAILY');
-const periodOptions = [
+// Hourly data comes from the LG account connected on the server, which is the AC.
+const isAircon = computed(() => /air\s*conditioner/i.test(deviceType.value));
+const periodOptions = computed(() => [
+  ...(isAircon.value ? [{ label: 'Hourly (one day)', value: 'HOURLY' }] : []),
   { label: 'Daily', value: 'DAILY' },
   { label: 'Monthly', value: 'MONTHLY' }
-];
+]);
 const dateRangeModel = ref({ from: getDefaultStartDate(true), to: getDefaultEndDate(true) });
 const monthRangeModel = ref({ from: new Date(new Date().getFullYear(), new Date().getMonth(), 1), to: new Date(new Date().getFullYear(), new Date().getMonth(), 1) });
 const dateRange = ref({ startDate: getDefaultStartDate(), endDate: getDefaultEndDate() });
@@ -367,6 +468,13 @@ function formatDateForDisplay(d) {
 }
 function parseDisplayDate(s) { return s.replace(/\//g, ''); }
 const onPeriodTypeChange = (type) => {
+  if (type === 'HOURLY') {
+    // The daily/monthly range (and what the AI page reads) is left as it was.
+    viewMode.value = 'chart';
+    fetchHourly();
+    measureCalendarWidth();
+    return;
+  }
   if (type === 'DAILY') {
     dateRangeModel.value = { from: getDefaultStartDate(true), to: getDefaultEndDate(true) };
     dateRange.value = { startDate: getDefaultStartDate(), endDate: getDefaultEndDate() };
@@ -442,7 +550,146 @@ const areaPoints = computed(() => {
   return `${pts} ${getXPosition(energyData.value.length - 1)},200 ${getXPosition(0)},200`;
 });
 
+// ---- Hourly view ----------------------------------------------------------
+const hourlyDate = ref(formatDateForDisplay(new Date()));   // YYYY/MM/DD
+const hourlyDay = ref(null);
+const loadingHourly = ref(false);
+const hourlyError = ref('');
+const hoverHour = ref(null);
+let hourlyRequest = 0;
+
+const canOpenDay = computed(() => isAircon.value && periodType.value === 'DAILY');
+const notFuture = (d) => d <= formatDateForDisplay(new Date());
+
+const fetchHourly = async () => {
+  const req = ++hourlyRequest;
+  loadingHourly.value = true;
+  hourlyError.value = '';
+  hoverHour.value = null;
+  try {
+    const day = await acEnergyApi.hourly(hourlyDate.value.replace(/\//g, '-'));
+    if (req === hourlyRequest) hourlyDay.value = day;
+  } catch (err) {
+    if (req === hourlyRequest) { hourlyDay.value = null; hourlyError.value = err.message; }
+  } finally {
+    if (req === hourlyRequest) loadingHourly.value = false;
+  }
+};
+
+const onHourlyDateChange = (v) => { if (v) fetchHourly(); };
+
+/** From the daily list/chart: show that day (YYYYMMDD) by hour. */
+const openHourly = (yyyymmdd) => {
+  if (!canOpenDay.value) return;
+  hourlyDate.value = `${yyyymmdd.slice(0, 4)}/${yyyymmdd.slice(4, 6)}/${yyyymmdd.slice(6, 8)}`;
+  periodType.value = 'HOURLY';
+  onPeriodTypeChange('HOURLY');
+};
+
+const hourlyTitle = computed(() => {
+  const [y, m, d] = hourlyDate.value.split('/').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+});
+
+const kwh = (wh) => (wh / 1000).toFixed(2);
+const shortHour = (h) => `${h % 12 || 12}${h < 12 ? 'a' : 'p'}`;
+const fullHour = (h) => `${h % 12 || 12} ${h % 24 < 12 ? 'AM' : 'PM'}`;
+const hourRangeLabel = (h) => `${fullHour(h)}–${fullHour(h + 1)}`;
+const SOURCE_LABELS = { lg: 'From LG', supabase: 'Saved from LG', recorder: 'Recorder estimate', none: 'No data' };
+const sourceLabel = (s) => SOURCE_LABELS[s] || s;
+const hasSource = (s) => !!hourlyDay.value?.hours.some((h) => h.source === s);
+
+// Why the day isn't straight from LG, if it isn't.
+const hourlyNotice = computed(() => {
+  const day = hourlyDay.value;
+  if (!day) return '';
+  const parts = [];
+  if (day.source === 'fallback') {
+    const kind = day.lg?.kind;
+    if (kind === 'NOT_CONNECTED') parts.push('LG account not connected (profile menu → LG account), so this shows saved data.');
+    else if (kind === 'NEEDS_RECONNECT' || kind === 'CREDENTIALS') parts.push('LG needs you to sign in again (profile menu → LG account). Showing saved data.');
+    else if (kind === 'COOLDOWN' || kind === 'BLOCKED') {
+      const until = day.lg?.cooldownUntil ? ` until ${new Date(day.lg.cooldownUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : '';
+      parts.push(`LG is paused${until}. Showing saved data.`);
+    } else parts.push("LG didn't answer, so this shows saved data.");
+  }
+  if (day.untimedWh > 0) parts.push(`Total includes ${kwh(day.untimedWh)} kWh the recorder couldn't place in a specific hour.`);
+  return parts.join(' ');
+});
+
+// Chart geometry (SVG units). 24 slots; bars leave a gap so neighbours never touch.
+// Drawn at the container's real width (1 SVG unit = 1px) so text stays its true size.
+const chartWrap = ref(null);
+const chartWidth = ref(900);
+let chartObserver = null;
+watch(chartWrap, (el) => {
+  chartObserver?.disconnect();
+  if (!el) return;
+  chartObserver = new ResizeObserver(([entry]) => { chartWidth.value = Math.max(320, Math.round(entry.contentRect.width)); });
+  chartObserver.observe(el);
+});
+onBeforeUnmount(() => chartObserver?.disconnect());
+const HC = computed(() => {
+  const width = chartWidth.value, left = 52, right = width - 8;
+  return { width, height: 266, left, right, top: 30, bottom: 238, gap: 6, slot: (right - left) / 24 };
+});
+
+const hourlyMaxWh = computed(() => Math.max(0, ...(hourlyDay.value?.hours || []).map((h) => h.energyWh || 0)));
+// A "nice" axis top and 4 equal steps (in Wh).
+const hourlyAxis = computed(() => {
+  const max = hourlyMaxWh.value || 400;
+  const raw = max / 4;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map((f) => f * mag).find((s) => s >= raw);
+  return { step, top: step * 4, decimals: step < 10 ? 3 : 2 };
+});
+const hourlyTicks = computed(() => [0, 1, 2, 3, 4].map((i) => {
+  const wh = i * hourlyAxis.value.step;
+  return { wh, label: (wh / 1000).toFixed(hourlyAxis.value.decimals) };
+}));
+const hourlyY = (wh) => HC.value.bottom - (wh / hourlyAxis.value.top) * (HC.value.bottom - HC.value.top);
+const slotX = (hour) => HC.value.left + hour * HC.value.slot;
+// Bar with 4px rounded top, flat on the baseline.
+const barPath = (h) => {
+  const { gap, slot, bottom } = HC.value;
+  const x = slotX(h.hour) + gap / 2;
+  const w = slot - gap;
+  const y = hourlyY(h.energyWh);
+  const r = Math.min(4, w / 2, bottom - y);
+  return `M${x},${bottom}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${bottom}Z`;
+};
+
+const hoverInfo = computed(() => {
+  const h = hourlyDay.value?.hours[hoverHour.value];
+  if (!h) return null;
+  const mins = h.operationSec != null ? Math.round(h.operationSec / 60) : null;
+  return {
+    leftPct: Math.min(88, Math.max(12, ((slotX(h.hour) + HC.value.slot / 2) / HC.value.width) * 100)),
+    range: hourRangeLabel(h.hour),
+    value: h.energyWh == null ? 'No data' : `${kwh(h.energyWh)} kWh`,
+    runtime: mins ? `AC ran ${mins} min` : '',
+    source: sourceLabel(h.source)
+  };
+});
+
 const energyStats = computed(() => {
+  if (periodType.value === 'HOURLY') {
+    const day = hourlyDay.value;
+    if (!day) return null;
+    const hours = day.hours.filter((h) => h.energyWh != null);
+    const total = hours.reduce((s, h) => s + h.energyWh, 0) + (day.untimedWh || 0);
+    const active = hours.filter((h) => h.energyWh > 0);
+    const peak = active.reduce((m, h) => (h.energyWh > m.energyWh ? h : m), active[0] || { energyWh: 0 });
+    return {
+      total: kwh(total),
+      average: active.length ? kwh(active.reduce((s, h) => s + h.energyWh, 0) / active.length) : '0.00',
+      avgLabel: 'Avg / active hr',
+      daysActive: active.length,
+      activeLabel: 'Hours Active',
+      maxDayKwh: kwh(peak.energyWh),
+      peakLabel: peak.hour != null ? `Peak · ${shortHour(peak.hour)}` : 'Peak hour'
+    };
+  }
   if (!energyData.value.length) return null;
   const total = energyData.value.reduce((s, d) => s + d.energy, 0);
   const active = energyData.value.filter(d => d.energy > 0).length;
@@ -828,6 +1075,58 @@ const goToAIInsights = () => {
   font-size: 12px;
   color: #aaa;
 }
+
+/* Daily rows that open the hourly view */
+.energy-list-row--link { cursor: pointer; border-radius: 6px; }
+.energy-list-row--link:hover { background: #f3f8fd; }
+
+/* Hourly view */
+.hourly-notice {
+  display: flex;
+  align-items: flex-start;
+  font-size: 12px;
+  color: #6b5900;
+  background: #fff8e1;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+.hourly-chart-wrap { position: relative; }
+.hourly-chart { display: block; }
+.hourly-chart .hc-axis { font-size: 12px; fill: #8a94a3; }
+.hourly-chart .hc-empty { font-size: 14px; fill: #9aa3ae; }
+.hourly-tooltip {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: #fff;
+  border: 1px solid #e3e9f1;
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(15, 40, 80, 0.12);
+  padding: 6px 10px;
+  font-size: 12px;
+  color: #333;
+  white-space: nowrap;
+}
+.hourly-tooltip-title { font-weight: 600; color: #555; }
+.hourly-tooltip-value { font-size: 14px; font-weight: 700; color: #222; }
+.hourly-tooltip-sub { color: #8a94a3; }
+.hourly-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #666;
+}
+.hourly-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.hl-swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.hl-lg { background: #1976d2; }
+.hl-rec { background: repeating-linear-gradient(45deg, #90caf9 0 3px, #6aa8de 3px 5px); }
+.hl-none { height: 0; border-top: 2px dashed #bdbdbd; border-radius: 0; }
+.hourly-list-hour { width: 92px; }
+.hourly-list-source { font-size: 11px; color: #9aa3ae; width: 104px; flex-shrink: 0; text-align: right; }
 
 :deep(.q-date__view) {
   min-height: unset;

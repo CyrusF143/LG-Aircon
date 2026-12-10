@@ -61,6 +61,13 @@ export default [
   },
 
   {
+    // Design-system primitives use single-word names (Button, Panel, Dialog...)
+    // like shadcn; they never collide with HTML elements in templates.
+    files: ['src/components/ui/**/*.vue'],
+    rules: { 'vue/multi-word-component-names': 'off' },
+  },
+
+  {
     files: ['src-pwa/custom-service-worker.js'],
     languageOptions: {
       globals: {

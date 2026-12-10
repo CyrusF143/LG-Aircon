@@ -3,6 +3,7 @@
 
 import { defineConfig } from '#q-app/wrappers'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig((ctx) => {
   return {
@@ -15,7 +16,7 @@ export default defineConfig((ctx) => {
     boot: ['pinia', 'firebase'],
 
     // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#css
-    css: ['app.scss'],
+    css: ['app.css'],
 
     // https://github.com/quasarframework/quasar/tree/dev/extras
     extras: [
@@ -27,8 +28,10 @@ export default defineConfig((ctx) => {
       // 'line-awesome',
       // 'roboto-font-latin-ext', // this or either 'roboto-font', NEVER both!
 
-      'roboto-font', // optional, you are not bound to it
-      'material-icons', // optional, you are not bound to it
+      // Roboto + Material Icons are still used by the legacy Quasar pages;
+      // the new UI uses Inter (src/css/app.css) and lucide icons.
+      'roboto-font',
+      'material-icons',
     ],
 
     // Full list of options: https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#build
@@ -90,6 +93,9 @@ export default defineConfig((ctx) => {
         // misinterprets the array as its own [name, opts] tuple shorthand and
         // silently drops every plugin after the first (vite:react-refresh etc).
         ...react({ include: /\.[jt]sx$/ }),
+        // Tailwind v4 for the new design system (src/css/app.css). Spread for
+        // the same reason as react() above.
+        ...[tailwindcss()].flat(),
       ],
     },
 
@@ -101,7 +107,20 @@ export default defineConfig((ctx) => {
 
     // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#framework
     framework: {
-      config: {},
+      // Legacy Quasar components follow the new palette until they are replaced.
+      config: {
+        brand: {
+          primary: '#2563eb',
+          secondary: '#0ea5e9',
+          accent: '#6366f1',
+          dark: '#0f1a2e',
+          'dark-page': '#070e1c',
+          positive: '#16a34a',
+          negative: '#dc2626',
+          info: '#0ea5e9',
+          warning: '#f59e0b',
+        },
+      },
 
       // iconSet: 'material-icons', // Quasar icon set
       // lang: 'en-US', // Quasar language pack

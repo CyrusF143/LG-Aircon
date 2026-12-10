@@ -32,6 +32,18 @@ const routes = [
     ]
   },
 
+  // Design-system preview (dev builds only): every UI primitive in both themes.
+  ...(process.env.DEV
+    ? [
+        {
+          path: '/_ui',
+          name: 'ui-preview',
+          component: () => import('pages/UiPreviewPage.vue'),
+          meta: { newUi: true }
+        }
+      ]
+    : []),
+
   // Always leave this as last one
   {
     path: '/:catchAll(.*)*',

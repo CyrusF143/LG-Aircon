@@ -2,9 +2,8 @@
 // (server/acHourlyEnergy.js). Every call carries the Firebase ID token so the
 // server knows which signed-in user is asking.
 
-import { auth } from 'src/boot/firebase';
-
-const baseUrl = process.env.AC_ENERGY_SERVER_URL || 'http://localhost:4000';
+import { auth } from 'src/services/firebase';
+import { AC_ENERGY_SERVER_URL as baseUrl } from 'src/config';
 
 async function request(method, path, body) {
   const user = auth.currentUser;

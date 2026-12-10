@@ -1,5 +1,5 @@
 <template>
-  <div ref="mountEl" class="copilot-mount-root"></div>
+  <div ref="mountEl" class="copilot-mount-root copilot-theme"></div>
 </template>
 
 <script setup>
@@ -34,8 +34,17 @@ const currentProps = () => ({
   knowledgeDocs: props.knowledgeDocs,
 });
 
+// CopilotKit's message box has only a placeholder; give it an accessible name.
+let labeller = null;
+function labelInput() {
+  const box = mountEl.value?.querySelector('textarea:not([aria-label])');
+  if (box) box.setAttribute('aria-label', 'Message the Energy Advisor');
+}
+
 onMounted(() => {
   mount(mountEl.value, currentProps());
+  labeller = new MutationObserver(labelInput);
+  labeller.observe(mountEl.value, { childList: true, subtree: true });
 });
 
 watch(
@@ -44,6 +53,7 @@ watch(
 );
 
 onUnmounted(() => {
+  labeller?.disconnect();
   unmount();
 });
 

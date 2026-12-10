@@ -44,7 +44,9 @@ const sideClass = computed(() => SIDES[props.side] || SIDES.bottom)
       <DialogOverlay
         class="fixed inset-0 z-50 bg-tooltip/25 backdrop-blur-[2px] data-[state=closed]:animate-out data-[state=closed]:fade-out data-[state=open]:animate-in data-[state=open]:fade-in"
       />
+      <!-- No description: tell reka-ui so the content isn't described by a missing element (and it doesn't warn). -->
       <DialogContent
+        v-bind="description ? {} : { 'aria-describedby': undefined }"
         :class="
           cn(
             'fixed z-50 flex flex-col bg-surface text-ink shadow-2xl shadow-shade/25 outline-none duration-300 data-[state=closed]:animate-out data-[state=open]:animate-in',

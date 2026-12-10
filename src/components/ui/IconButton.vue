@@ -11,15 +11,17 @@ defineProps({
   disabled: Boolean,
   tooltip: { type: Boolean, default: true },
 })
+// class / @click / other attrs go to the <Button>, not through the renderless Tooltip.
+defineOptions({ inheritAttrs: false })
 </script>
 
 <template>
   <Tooltip v-if="tooltip" :content="label">
-    <Button :variant="variant" :size="size" :loading="loading" :disabled="disabled" :aria-label="label">
+    <Button v-bind="$attrs" :variant="variant" :size="size" :loading="loading" :disabled="disabled" :aria-label="label">
       <slot v-if="!loading" />
     </Button>
   </Tooltip>
-  <Button v-else :variant="variant" :size="size" :loading="loading" :disabled="disabled" :aria-label="label">
+  <Button v-else v-bind="$attrs" :variant="variant" :size="size" :loading="loading" :disabled="disabled" :aria-label="label">
     <slot v-if="!loading" />
   </Button>
 </template>

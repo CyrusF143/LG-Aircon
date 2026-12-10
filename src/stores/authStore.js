@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import { db, auth } from 'src/boot/firebase';
+import { db, auth } from 'src/services/firebase';
 import { ref as dbRef, set, get } from 'firebase/database';
 import { onAuthStateChanged } from 'firebase/auth';
 

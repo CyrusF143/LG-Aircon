@@ -1,5 +1,5 @@
-// Plain JS (no Vue/React deps) — shared by the Knowledge tab's upload flow
-// (src/pages/AIRecommendationsPage.vue) and the chat retrieval flow
+// Plain JS (no Vue/React deps) — shared by the knowledge base upload flow
+// (src/composables/useKnowledgeDocs.js) and the chat retrieval flow
 // (src/copilot/CopilotWidgetMount.jsx).
 
 const EMBEDDING_MODEL = 'gemini-embedding-001';

@@ -141,6 +141,7 @@ function CopilotWidget(props) {
   return (
     <CopilotKit
       runtimeUrl={props.runtimeUrl}
+      enableInspector={false}
       headers={{ 'x-gemini-api-key': props.apiKey, 'x-gemini-model': props.model }}
     >
       <ChatInner {...props} />

@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import {
   BarChart3,
+  CalendarRange,
   Clock,
   Eye,
   EyeOff,
@@ -37,7 +38,22 @@ import {
   ThemeToggle,
 } from 'src/components/ui'
 import { toast } from 'src/composables/useToast'
-import { fmtKwh, fmtNumber, fmtTemp } from 'src/lib/format'
+import { fmtDate, fmtKwh, fmtNumber, fmtTemp } from 'src/lib/format'
+import { describeState } from 'src/lib/device'
+import BarChart from 'src/components/charts/BarChart.vue'
+import SparkBars from 'src/components/charts/SparkBars.vue'
+import UsageTable from 'src/components/charts/UsageTable.vue'
+import HourlyView from 'src/components/energy/HourlyView.vue'
+import DayField from 'src/components/energy/DayField.vue'
+import DayRangeField from 'src/components/energy/DayRangeField.vue'
+import MonthRangeField from 'src/components/energy/MonthRangeField.vue'
+import StatusHero from 'src/components/dashboard/StatusHero.vue'
+import ShortcutTile from 'src/components/dashboard/ShortcutTile.vue'
+import BillReceipt from 'src/components/billing/BillReceipt.vue'
+import BillCalculatorDialog from 'src/components/billing/BillCalculatorDialog.vue'
+import InsightsContext from 'src/components/insights/InsightsContext.vue'
+import ChatHistory from 'src/components/insights/ChatHistory.vue'
+import CopilotChatMount from 'src/components/CopilotChatMount.vue'
 
 // Dev-only page (route /_ui): every primitive in one place, to check both themes.
 
@@ -92,7 +108,71 @@ const models = [
   { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', description: 'Slower, deeper analysis' },
 ]
 // Fake 24-hour bars for the mini chart.
+// Phase 4 samples: one day by hour, a month by day, a live status.
+const sampleDay = {
+  date: '2026-12-09',
+  source: 'fallback',
+  lg: { kind: 'COOLDOWN', cooldownUntil: Date.now() + 3600_000 },
+  untimedWh: 120,
+  hours: Array.from({ length: 24 }, (_, h) => ({
+    hour: h,
+    energyWh: h < 2 ? null : h >= 13 && h <= 23 ? Math.round(300 + Math.sin(h / 2) * 220) : h < 6 ? 180 : 0,
+    operationSec: h >= 13 && h <= 23 ? 2400 : null,
+    source: h < 2 ? 'none' : h >= 20 ? 'recorder' : 'supabase',
+  })),
+}
+const sampleDays = Array.from({ length: 30 }, (_, i) => {
+  const d = new Date(2026, 10, i + 1)
+  return { key: String(i), date: d, label: String(i + 1), value: i % 7 === 3 ? 0 : 2 + Math.sin(i / 3) * 1.6 + (i % 4) * 0.4, title: fmtDate(d), lines: ['Click to see its hours'] }
+})
+const sampleDayPick = ref('2026-12-09')
+const sampleRange = ref({ from: '2026-12-01', to: '2026-12-10' })
+const sampleMonths = ref({ from: '2026-01', to: '2026-12' })
+const sampleState = describeState({
+  operation: { airConOperationMode: 'POWER_ON' },
+  airConJobMode: { currentJobMode: 'COOL' },
+  temperature: { currentTemperature: 26.5, targetTemperature: 24, unit: 'C' },
+  airFlow: { windStrength: 'HIGH', windStep: 3 },
+  display: { light: true },
+})
+const sampleDevice = { name: 'Bedroom aircon', model: 'RAC_056905_WW', type: 'Air Conditioner' }
+const picked = ref('')
+const calcOpen = ref(false)
+const sampleBill = {
+  dateRange: '2026/11/01 – 2026/11/30',
+  householdAmountDue: 3450,
+  householdTotalKwh: 286,
+  ratePerKwh: 12.06,
+  deviceTotalKwh: 48.2,
+  avgKwhPerDay: 2.41,
+  daysActive: 20,
+  peakDayKwh: 4.77,
+  calculatedBill: 581.29,
+  savedAt: '2026-12-01T03:20:00.000Z',
+}
+
 const hours = Array.from({ length: 24 }, (_, h) => (h >= 13 && h <= 23 ? 0.3 + Math.sin(h / 3) * 0.25 + (h % 3) * 0.08 : h < 3 ? 0.2 : 0))
+
+// Phase 6 samples
+const sampleChat = ref(null)
+const chatShown = ref(false)
+const sampleMessages = [
+  { role: 'user', text: 'Why was my usage so high on Dec 4?' },
+  {
+    role: 'model',
+    text: [
+      'Dec 4 used **7.81 kWh**, your peak day. It was 33°C outside and the unit ran about 11 hours.',
+      '',
+      '- Set it to 25°C instead of 22°C',
+      '- Clean the filter (last cleaned in October)',
+    ].join('\n'),
+  },
+]
+const sampleSessions = [
+  { id: 'a', savedAt: '2026-12-08T10:15:00.000Z', period: 'Dec 2026', messages: [{ role: 'user', text: 'How can I lower my bill this month?' }] },
+  { id: 'b', savedAt: '2026-12-02T20:40:00.000Z', period: 'Nov 2026', messages: [{ role: 'user', text: 'Compare November with October and tell me which week used the most energy and why that might be.' }] },
+  { id: 'c', savedAt: '2026-11-20T08:00:00.000Z', preview: 'Older chat with a summary', messages: [] },
+]
 </script>
 
 <template>
@@ -300,6 +380,55 @@ const hours = Array.from({ length: 24 }, (_, h) => (h >= 13 && h <= 23 ? 0.3 + M
           <Figure value="1,284.60" unit="₱" unit-first class="text-5xl font-semibold" />
         </div>
       </Panel>
+
+      <!-- Phase 4: dashboard + energy -->
+      <section aria-label="Dashboard pieces" class="grid gap-5 lg:grid-cols-3">
+        <StatusHero class="lg:col-span-2" :device="sampleDevice" :state="sampleState" :pill="{ status: 'running', label: 'Running' }" :updated-at="Date.now() - 90_000" />
+        <ShortcutTile to="/_ui" label="This month so far" :icon="CalendarRange" tone="energy" value="48.20" unit="kWh" caption="9 active days · avg 5.36 kWh/day">
+          <SparkBars :values="[1, 3, 2, null, 5, 4, 2, 0, 3]" class="h-8 w-full" />
+        </ShortcutTile>
+      </section>
+
+      <section aria-label="Date fields" class="flex flex-wrap items-center gap-3">
+        <DayField v-model="sampleDayPick" />
+        <DayRangeField v-model="sampleRange" />
+        <MonthRangeField v-model="sampleMonths" />
+      </section>
+
+      <Panel title="Bill receipt" description="Fixed light card, also the downloaded image">
+        <template #actions><Button size="sm" @click="calcOpen = true">Open calculator</Button></template>
+        <div id="sample-receipt" class="flex justify-center"><BillReceipt :bill="sampleBill" /></div>
+        <BillCalculatorDialog v-model:open="calcOpen" :stats="{ total: '48.20', average: '2.41', daysActive: 20, maxDayKwh: '4.77' }" date-range="2026/11/01 – 2026/11/30" />
+      </Panel>
+
+      <Panel title="Hourly view" description="Saved data with recorder estimates and a notice">
+        <HourlyView :day="sampleDay" />
+      </Panel>
+
+      <Panel title="Daily chart" :description="picked ? `Selected: ${picked}` : 'Selectable bars'">
+        <BarChart :bars="sampleDays" selectable aria-label="Sample daily energy" @select="(b) => (picked = b.title)" />
+        <UsageTable class="mt-4" :rows="sampleDays.slice(0, 6).map((b) => ({ ...b, label: b.title }))" caption="Sample" selectable period-label="Day" @select="(r) => (picked = r.title)" />
+      </Panel>
+
+      <!-- Phase 6: AI Insights -->
+      <section aria-label="AI Insights pieces" class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div class="panel flex h-[34rem] flex-col overflow-hidden p-0">
+          <div class="flex items-center gap-2 border-b border-slate-100 px-4 py-2">
+            <span class="text-xs text-slate-500">CopilotKit chat (no runtime here: it logs connection errors)</span>
+            <Button v-if="!chatShown" size="sm" variant="outline" class="ml-auto" @click="chatShown = true">Show chat</Button>
+            <Button v-else size="sm" variant="outline" class="ml-auto" @click="sampleChat?.loadHistory(sampleMessages)">Load sample chat</Button>
+          </div>
+          <CopilotChatMount v-if="chatShown" ref="sampleChat" api-key="preview" model="gemini-flash-latest" runtime-url="http://localhost:9/none" />
+        </div>
+        <div class="flex flex-col gap-6">
+          <Panel title="What the AI sees" padding="p-5">
+            <InsightsContext device-name="Bedroom Aircon" period="Dec 1, 2026 – Dec 10, 2026" :weather="{ location: 'Tarlac City', temperature: 31.4, humidity: 68, description: 'Partly cloudy' }" :stats="{ total: '48.20', average: '5.36', daysActive: 9, maxDayKwh: '7.81' }" />
+          </Panel>
+          <Panel title="Chats" padding="p-3 pt-5 [&>header]:px-2">
+            <ChatHistory loaded :sessions="sampleSessions" active-id="b" />
+          </Panel>
+        </div>
+      </section>
     </main>
 
     <Dialog v-model:open="dialogOpen" title="Calculate electricity bill" description="Nov 5 – Dec 4, 2026 · 30 days">

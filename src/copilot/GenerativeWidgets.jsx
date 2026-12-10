@@ -16,21 +16,44 @@ import {
 } from 'recharts';
 
 // Fixed categorical order (never cycled/reassigned) — see dataviz skill palette.
-const CATEGORICAL = ['#2a78d6', '#1baf7a', '#eda100', '#008300', '#4a3aa7', '#e34948', '#e87ba4', '#eb6834'];
+// The first four are the app's series tokens (src/css/app.css), so widgets
+// match the app's charts and follow dark mode; the hex values are fallbacks.
+const CATEGORICAL = [
+  'var(--series-energy, #2a78d6)',
+  'var(--series-cost, #1baf7a)',
+  'var(--series-temp, #eda100)',
+  'var(--series-estimate, #ca358b)',
+  '#4a3aa7',
+  '#e34948',
+  '#008300',
+  '#eb6834',
+];
+
+// Neutral overlay that works on light and dark surfaces.
+const WASH = 'rgba(127,127,127,0.08)';
+
+const tooltipStyle = {
+  fontSize: 12,
+  borderRadius: 8,
+  border: '1px solid var(--gridline)',
+  background: 'var(--surface-1)',
+  color: 'var(--text-primary)',
+};
 
 const wrapperStyle = {
-  '--surface-1': '#fcfcfb',
-  '--text-primary': '#0b0b0b',
-  '--text-secondary': '#52514e',
-  '--muted': '#898781',
-  '--gridline': '#e1e0d9',
-  '--baseline': '#c3c2b7',
+  '--surface-1': 'var(--app-surface, #fcfcfb)',
+  '--text-primary': 'var(--app-ink, #0b0b0b)',
+  '--text-secondary': 'var(--color-slate-600, #52514e)',
+  '--muted': 'var(--color-slate-500, #898781)',
+  '--gridline': 'var(--border, #e1e0d9)',
+  '--baseline': 'var(--color-slate-300, #c3c2b7)',
   background: 'var(--surface-1)',
-  border: '1px solid rgba(11,11,11,0.10)',
+  color: 'var(--text-primary)',
+  border: '1px solid var(--gridline)',
   borderRadius: 12,
   padding: '14px 16px',
   margin: '4px 0',
-  fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
+  fontFamily: 'inherit',
 };
 
 const titleStyle = {
@@ -77,8 +100,8 @@ export function BarChartWidget({ title, data, xLabel, yLabel }) {
             label={yLabel ? { value: yLabel, angle: -90, position: 'insideLeft', fontSize: 11, fill: 'var(--muted)' } : undefined}
           />
           <Tooltip
-            contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid var(--gridline)' }}
-            cursor={{ fill: 'rgba(11,11,11,0.04)' }}
+            contentStyle={tooltipStyle}
+            cursor={{ fill: WASH }}
           />
           <Bar dataKey="value" fill={CATEGORICAL[0]} radius={[4, 4, 0, 0]} maxBarSize={40} />
         </BarChart>
@@ -108,7 +131,7 @@ export function LineChartWidget({ title, data, xLabel, yLabel }) {
             width={40}
             label={yLabel ? { value: yLabel, angle: -90, position: 'insideLeft', fontSize: 11, fill: 'var(--muted)' } : undefined}
           />
-          <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid var(--gridline)' }} />
+          <Tooltip contentStyle={tooltipStyle} />
           <Line
             type="monotone"
             dataKey="value"
@@ -147,7 +170,7 @@ export function PieChartWidget({ title, data }) {
               <Cell key={entry.label ?? i} fill={CATEGORICAL[i % CATEGORICAL.length]} />
             ))}
           </Pie>
-          <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid var(--gridline)' }} />
+          <Tooltip contentStyle={tooltipStyle} />
           {showLegend && <Legend wrapperStyle={{ fontSize: 12, color: 'var(--text-secondary)' }} />}
         </PieChart>
       </ResponsiveContainer>
@@ -184,7 +207,7 @@ export function TableWidget({ title, columns, rows }) {
           </thead>
           <tbody>
             {data.map((row, ri) => (
-              <tr key={ri} style={{ background: ri % 2 === 1 ? 'rgba(11,11,11,0.03)' : 'transparent' }}>
+              <tr key={ri} style={{ background: ri % 2 === 1 ? WASH : 'transparent' }}>
                 {row.map((cell, ci) => (
                   <td
                     key={ci}

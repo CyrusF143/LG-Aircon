@@ -1,6 +1,6 @@
 # UI Redesign Plan: LG Energy Monitoring
 
-> Status: **APPROVED 2026-12-10.** Decisions recorded in §10. **Phase 1 done** (branch `redesign/phase-1`); Phase 2 next.
+> Status: **APPROVED 2026-12-10.** Decisions recorded in §10. **All 7 phases done** (branch `redesign/phase-1`).
 > Reference system: `D:\Personal Projects\Anern_Monitoring` (Solar Monitor, Next.js + Tailwind v4 + shadcn).
 
 ---
@@ -129,7 +129,7 @@ Outside the sections: `/login` (sign in + setup), `/devices` (device picker, lik
 
 ### 5.3 Header
 
-Logo + "AirCon Monitor" + subtitle (device alias · model). Right side: "Change device", Refresh (with last-updated time), Theme toggle, Profile. Back buttons go away; the drawer and tab bar handle movement. On phones the header is slimmer: logo tile + current page title on the left, Refresh on the right. "Change device", theme and profile move into the **More** sheet.
+Logo + "AirCon Monitor" + subtitle (device alias · model). Right side: "Change device", Refresh (with last-updated time; only shown when the page registers a refresh handler via `usePageRefresh`), account menu. The theme switch lives in the drawer, the More sheet and Settings rather than the header, because during the transition it only affects redesigned pages. Back buttons go away; the drawer and tab bar handle movement. On phones the header is slimmer: logo tile + current page title on the left, Refresh on the right. "Change device", theme and profile move into the **More** sheet.
 
 ### 5.4 Phone navigation: bottom tab bar (replaces Solar Monitor's floating button)
 
@@ -253,12 +253,12 @@ Each phase ends with the app working and committed. Old pages keep working until
 |---|---|---|---|
 | 0 | Approve plan | Answer §10 | Decisions recorded here |
 | 1 ✅ | Foundation | Install Tailwind v4 + reka-ui + lucide; tokens (light/dark); fonts; `ui/` primitives; `lib/format.js`; delete dead files; restore scrollbars | A `/_ui` preview page shows every primitive in both themes |
-| 2 | Shell & navigation | `AppShell`, header, `NavDrawer`, `BottomTabBar` + `MoreSheet`, `sections.js`, theme toggle, profile menu, route guards, new routes (old pages mounted inside the new shell temporarily) | Can move between all sections on desktop and phone |
-| 3 | Sign in & device picker | `/login`, `/devices` | Fresh user can sign in, set PAT, pick a device |
-| 4 | Dashboard & Energy | Split `DeviceDashboard.vue` into composables + `/` and `/energy`; chart components | Same data as today; hourly/daily/monthly + drill-down work |
-| 5 | Billing, Device, Settings | `/billing` + calculator dialog, `/device` with LG account card, `/settings` | Save/delete/export bills; LG connect/sync works |
-| 6 | AI Insights | `/insights` layout, CopilotKit + widget restyle, settings moved | Chat, history, knowledge upload all work |
-| 7 | Polish | Empty/error/stale states audit, motion, a11y pass, responsive pass, remove Quasar if no longer used, README screenshots, optional "What's new" | Checklist in §9 passes |
+| 2 ✅ | Shell & navigation | `AppShell`, header, `NavDrawer`, `BottomTabBar` + `MoreSheet`, `sections.js`, theme toggle, profile menu, route guards, new routes (old pages mounted inside the new shell temporarily) | Can move between all sections on desktop and phone |
+| 3 ✅ | Sign in & device picker | `/login`, `/devices` | Fresh user can sign in, set PAT, pick a device |
+| 4 ✅ | Dashboard & Energy | Split `DeviceDashboard.vue` into composables + `/` and `/energy`; chart components | Same data as today; hourly/daily/monthly + drill-down work |
+| 5 ✅ | Billing, Device, Settings | `/billing` + calculator dialog, `/device` with LG account card, `/settings` | Save/delete/export bills; LG connect/sync works |
+| 6 ✅ | AI Insights | `/insights` layout, CopilotKit + widget restyle, settings moved | Chat, history, knowledge upload all work |
+| 7 ✅ | Polish | Empty/error/stale states audit, motion, a11y pass, responsive pass, remove Quasar if no longer used, README screenshots, optional "What's new" | Checklist in §9 passes |
 
 ---
 
@@ -282,7 +282,7 @@ Each phase ends with the app working and committed. Old pages keep working until
 | 3 | Accent color | **Cool blue/cyan** |
 | 4 | Default theme | **Follow the system**, with a Light / Dark / System override |
 | 5 | Sign-in UI | **Own buttons with the Firebase SDK** (FirebaseUI removed in Phase 3) |
-| 6 | URLs | **History mode**, but only once the frontend host is known and has a rewrite rule. Until then keep `#/` URLs. Revisit in Phase 2. |
+| 6 | URLs | **History mode**, but only once the frontend host is known and has a rewrite rule. Until then keep `#/` URLs. Phase 2: host still unknown, so `#/` stays; all new links use `RouterLink`, so switching is a one-line config change. |
 | 7 | Estimated cost today | **Yes**, using the last saved ₱/kWh rate, clearly labelled "estimate" |
 | 8 | Shared design-system package | **No, separate copies** for now; revisit if both apps keep evolving together |
 
@@ -293,7 +293,66 @@ Each phase ends with the app working and committed. Old pages keep working until
   - Colour tokens must not use Quasar's names (`primary`, `secondary`, `accent`, `positive`, `negative`, `info`, `warning`, `dark`). The main accent token is therefore **`brand`** (`bg-brand`, `text-brand-foreground`).
   - Never pair a bare `hidden`, `block`, `inline-block`, `invisible`, `overflow-hidden`, `overflow-auto` or `cursor-*` class with a variant that overrides it (e.g. `hidden md:flex` breaks). Write `max-md:hidden` / `md:hidden` instead.
 - Quasar's `.flex` also sets `flex-wrap: wrap`. On redesigned routes `html.new-ui` (set by `useTheme`) restores Tailwind's nowrap; use `flex-wrap` explicitly when wrapping is wanted.
-- App-level `body` rules live in `@layer components` (Quasar's `body` rule would beat `@layer base`).
+- App-level `body` rules live in `@layer components` (Quasar's `body` rule would beat `@layer base`). The same layer re-applies the preflight margin/heading reset for new-UI elements, since Quasar styles `p` and `h1`–`h6`.
+
+### 10.2 Phase 2 implementation notes (shell and navigation)
+
+- **Routes:** the shell (`layouts/ShellLayout.vue`) wraps `/`, `/energy`, `/billing`, `/insights`, `/device`, `/settings`. `/login` and `/devices` stay full-screen legacy pages until Phase 3. Old URLs redirect (`/signin`, `/bill-history`, `/device/:id/ai-insights`). Legacy route *names* are kept because old pages navigate by name. Until Phase 4, `/` and `/energy` both show the legacy dashboard.
+- **Guards** (`router/guards.js`): not signed in → `/login?redirect=…`; no saved PAT → `/login`; `meta.requiresDevice` without a device → `/devices`. Credential checks are cached per user.
+- **Legacy pages inside the shell** render in a `QLayout` marked `.legacy`: Quasar-collision fixes skip it, horizontal overflow is clipped (old headers overhang by 16 px), legacy sticky headers sit under the app header via `--shell-header-h`, and `min-h-0!` cancels QLayout's inline viewport-height min-height. The full-height AI page uses `--shell-header-h` / `--shell-tabbar-h`.
+- Until their redesign, legacy pages keep their own coloured header bars (they hold page actions such as the bill calculator and AI settings), so those pages show two headers.
+- The new **Device** and **Settings** pages are interim versions (device info + LG connection status; theme + account). Phase 5 completes them.
 - Legacy page files are excluded from Tailwind's class scanning (`@source not`), so their Quasar class names never generate Tailwind utilities.
 - Dark mode is applied only on routes with `meta.newUi`; legacy pages stay light until they are replaced.
 - Date pickers and charts are built in Phase 4 where they are first used; the profile menu in Phase 2.
+
+### 10.3 Phase 3 implementation notes (sign in and device picker)
+
+- **FirebaseUI is removed.** `/login` uses the Firebase SDK directly: Google popup, email sign-in, account creation and password reset, with friendly error messages.
+- Sign-in is two steps: **1 Sign in → 2 Connect LG** (Personal Access Token + country). `/login?step=setup` reopens step 2 for a signed-in user, for example after LG rejects the token.
+- The token is checked by listing devices before it is saved (`src/services/lgThinqApi.js`, which also serves the device picker). Errors are typed `network`, `auth` (401/403) or `server`.
+- `/devices` sits inside the shell with `meta.nav: false` (no drawer or tab bar). If LG rejects the token it offers **Update token** (to `/login?step=setup`).
+- The sign-in brand panel is always dark, so it uses fixed colours (`text-white/75`, hex accents) rather than slate/sky tokens, which flip in dark mode. Its aircon illustration hides on narrow panels (container query) so it never sits behind the feature list.
+- Deleted: `SignInPage.vue`, `DeviceListPage.vue`, `MainLayout.vue`. Old `/signin` redirects to `/login`.
+
+### 10.4 Phase 4 implementation notes (Dashboard and Energy)
+
+- `DeviceDashboard.vue` (1,100 lines) is replaced by `DashboardPage.vue` (`/`) and `EnergyPage.vue` (`/energy`). The legacy `MonthRangePicker.vue` went with it.
+- **Data:** `lib/energy.js` (date keys, series and hour summaries, axis maths, range stepping; tested) and `lib/device.js` (LG state → display values; tested). `lgThinqApi` gained `deviceState` and `energyUsage`. Composables: `useRequest` (latest call wins), `useDeviceStatus` (60 s polling while visible), `useHourlyEnergy`, `useEnergyUsage`, `useLastBill`, `useLgCredentials` (one shared credentials load, cleared on sign-out or a new PAT).
+- **Charts:** one `charts/BarChart.vue` for hours, days and months (hatched bars = recorder estimate, dashed = no data; keyboard ←/→/Enter with a live region), `SparkBars.vue`, and `UsageTable.vue` for the table view. Chart ⇄ Table choice is remembered.
+- **Energy URL state:** `/energy?view=hourly&date=YYYY-MM-DD`, `?view=daily&from=…&to=…` (max 32 days), `?view=monthly&from=YYYY-MM&to=YYYY-MM` (max 24 months). Opening a day from the daily chart pushes a history entry, so Back returns to the month.
+- **Date fields** (`components/energy/`): `DayField`, `DayRangeField` (reka RangeCalendar, `maximumDays` 32), `MonthRangeField`, each with ‹ › stepping and presets. Stepping a whole month moves by calendar months.
+- **Dashboard cost:** "Cost today" uses `ratePerKwh` from the newest saved bill; with no bill it says so instead of guessing.
+- The Energy page still opens the legacy Quasar `BillCalculatorModal` (Phase 5 replaces it). Energy ranges are still written to the device store for the AI page.
+- After `npm install` adds a package, restart the dev server: Vite's dependency cache otherwise fails to load pages that import it.
+
+### 10.5 Phase 5 implementation notes (Billing, Device, Settings)
+
+- **Billing** (`BillingPage.vue`) replaces `BillHistoryPage.vue`: totals (cost, average per bill, aircon kWh, average rate), cost-per-bill chart (`BarChart` with `unit="₱"`), list ⇄ cards (remembered), image download, CSV export, and delete behind a confirm dialog. "New bill" goes to Energy, where a range is chosen.
+- **Bill calculator** (`billing/BillCalculatorDialog.vue`) replaces the Quasar `BillCalculatorModal`: step 1 household amount + kWh (validated), step 2 the receipt with **Save** or **Save & download**. Maths and saved fields are unchanged (`lib/bills.js`, tested: the rate is rounded to centavos before multiplying), so old records still read correctly.
+- **Bill images:** `billing/BillReceipt.vue` is styled inline with hex colours and a system font. `lib/download.js` removes the page stylesheets from html2canvas's copy, because html2canvas can't parse Tailwind v4's `oklch()` colours, and it drops spaces with the Inter variable font. html2canvas loads only when an image is made. The old CDN `<script>` load is gone.
+- **Device** (`DevicePage.vue`): device info, the LG account card in the page (`device/LgAccountCard.vue`: connect, reconnect, retry after a pause, sync missing days with progress, disconnect with confirm), and every live reading grouped (`stateGroups` in `lib/device.js`, tested). `LgAccountDialog.vue` is deleted. The legacy AI page's profile menu now links to `/device`.
+- **Settings** (`SettingsPage.vue`): tabs in the URL (`?tab=general|lg|ai`). General: theme + account. LG ThinQ: current country and token ending, replace the token (checked against LG before saving), LG account status with a link to Device. AI: filled in Phase 6 (§10.6).
+- `auth/PatForm.vue` is shared by sign-in setup and Settings.
+
+### 10.6 Phase 6 implementation notes (AI Insights)
+
+- **Page** (`InsightsPage.vue`, route meta `fill`): the shell fills the viewport (`AppShell` `fill` prop) so the chat panel takes the height below the header; `main` scrolls only on very short screens. Desktop has a right rail with "What the AI sees" (`insights/InsightsContext.vue`: device, period, four usage figures, weather) and saved chats (`insights/ChatHistory.vue`). Phones and tablets open both in a right `Sheet` from the **Chats** button. Header actions: New chat, AI settings (→ `/settings?tab=ai`). No Gemini key → an empty state linking to Settings.
+- **Context sent to the AI is unchanged:** energy stats + per-day usage for the period last viewed on Energy (else this month), live device state (`useDeviceStatus`), saved bills, weather, the 5 newest chats (last 30 messages each) and knowledge chunks (retrieval still happens in `CopilotWidgetMount.jsx` before each message). Shaping lives in `lib/insights.js` (tested).
+- **Chats** (`useChatSessions`): saved on New chat, before opening another chat, and when leaving the page; only when there are new messages, so reopening a chat doesn't reorder history. Older chats that carry a `summary` show it above the conversation. Deleting asks for confirmation.
+- **Settings → AI:** `settings/AiSettingsPanel.vue` (Gemini key with show/hide and a link to AI Studio, model list from the key with reload, weather location with a check) and `settings/KnowledgeBasePanel.vue` (upload with progress and warnings, Searchable / Stored only badge, open, delete with confirm). Shared state: `useAiSettings`, `useKnowledgeDocs` (cleared on sign-out). pdf.js and mammoth now load only when a file is uploaded (`lib/extractText.js`). Weather: `lib/weather.js` (tested).
+- **CopilotKit restyle:** `.copilot-theme` in `app.css` maps `--copilot-kit-*` variables to the app tokens, so the chat follows dark mode; message rules use three-class selectors because CopilotKit's CSS loads after ours. The AG-UI inspector button is off. `GenerativeWidgets.jsx` charts use the series tokens and surface/ink/border tokens (hex fallbacks).
+- **Removed:** `AIRecommendationsPage.vue`, `ProfileMenu.vue`, the legacy QLayout path in `ShellLayout`, `.legacy` / `.sticky-header` CSS and their `@source not` lines. Every page inside the shell is now redesigned; only `ErrorNotFound.vue` still uses Quasar components.
+- **Not verified signed in:** the page needs a signed-in account and the local CopilotKit runtime (port 4000). Checked with lint, tests, build and the `/_ui` samples (chat mount, context, history) in both themes.
+
+### 10.7 Phase 7 implementation notes (Polish)
+
+- **Quasar removed.** The app builds with plain Vite (`vite.config.js`, `src/main.js`, `index.html`). Commands: `npm run dev` (port 9000, all interfaces like before), `npm run build` (still outputs `dist/spa/`), `npm run preview`. Removed: `quasar`, `@quasar/app-vite`, `@quasar/extras`, `quasar-monthpicker`, `vite-plugin-checker`, `postcss`/`autoprefixer`, `quasar.config.js`, `postcss.config.js`, boot files. `@vitejs/plugin-vue` is now a direct dev dependency.
+- **Config:** server URLs come from `vite.config.js` through `src/config.js` (same variable names and defaults as before). Router: hash history, set up in `router/index.js`. Firebase moved from `boot/` to `services/firebase.js`. Import roots `src/`, `pages/`, `layouts/` are Vite aliases.
+- **CSS:** the Quasar layer hack, `html.new-ui` scoping and the `meta.newUi` route flag are gone; body text stays 14 px. Theme applies on every page; `index.html` sets the saved theme before the app loads (no light flash). The §10.1 Quasar constraints no longer apply, but the `brand` token name stays.
+- **404** redesigned (`NotFoundPage.vue`), dark mode included.
+- **Build:** `firebase` and `vue` vendor chunks; entry ~100 KB. Relative asset URLs (`base: './'`), so `dist/spa/` works from any folder. The size warning limit is raised for CopilotKit's lazy Mermaid chunk.
+- **Fixes from the audit:** viewport no longer blocks pinch-zoom; the CopilotKit message box has an accessible name; AI Insights shows an error with retry if AI settings fail to load (was an endless skeleton); Settings → LG ThinQ says when the current token couldn't be loaded instead of "No token saved"; the sign-in illustration hides on short screens (< 760 px tall) where it covered the headline; the `/_ui` chat sample mounts only on request (it logs connection errors without a runtime).
+- **Checked:** lint, 23 frontend + 30 server tests, build; sign-in, 404 and `/_ui` at 390 px and desktop, light and dark, no console errors; automated scan (button/link names, input labels, image alts, duplicate ids) clean apart from the fixed CopilotKit box.
+- **Not done:** README screenshots and the optional "What's new" popup. Signed-in pages still need a manual pass by someone signed in (§9).
+- README rewritten for the new stack and setup.

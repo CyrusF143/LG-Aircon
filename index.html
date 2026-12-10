@@ -1,24 +1,32 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
-    <title><%= productName %></title>
-
     <meta charset="utf-8" />
-    <meta name="description" content="<%= productDescription %>" />
+    <title>AirCon Monitor</title>
+    <meta name="description" content="Energy use, bills and AI insights for your LG ThinQ aircon." />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="format-detection" content="telephone=no" />
-    <meta name="msapplication-tap-highlight" content="no" />
-    <meta
-      name="viewport"
-      content="user-scalable=no, initial-scale=1, maximum-scale=1, minimum-scale=1, width=device-width<% if (ctx.mode.cordova || ctx.mode.capacitor) { %>, viewport-fit=cover<% } %>"
-    />
+    <meta name="theme-color" content="#f3f7fd" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#070e1c" media="(prefers-color-scheme: dark)" />
 
     <link rel="icon" type="image/png" sizes="128x128" href="icons/favicon-128x128.png" />
     <link rel="icon" type="image/png" sizes="96x96" href="icons/favicon-96x96.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16x16.png" />
     <link rel="icon" type="image/ico" href="favicon.ico" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+
+    <!-- Apply the saved theme before the app loads, so dark mode doesn't flash light. -->
+    <script>
+      try {
+        var m = localStorage.getItem('aircon-theme') || 'system' // plain string (useTheme)
+        if (m === 'dark' || (m !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches))
+          document.documentElement.classList.add('dark')
+      } catch (e) {}
+    </script>
   </head>
   <body>
-    <!-- quasar:entry-point -->
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
   </body>
 </html>

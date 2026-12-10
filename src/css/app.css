@@ -1,30 +1,14 @@
 /*
  * AirCon Monitor design tokens + Tailwind v4.
- * See docs/ui-redesign-plan.md §4 (design system) and §10.1 (Quasar coexistence).
- *
- * Layer order (theme, base, quasar, components, utilities) is declared at the
- * top of Quasar's CSS by postcss.config.js, because Quasar's file loads first.
+ * See docs/ui-redesign-plan.md §4 (design system).
  */
 @import 'tailwindcss' source(none);
 @import 'tw-animate-css';
 @import '@fontsource-variable/inter';
 
-/* Scan only the new UI. Legacy Quasar pages are excluded so their class names
-   (row, col-auto, text-primary...) never generate Tailwind utilities. Remove
-   each line as its page is replaced. */
+/* Class names come from src/, except the CopilotKit React island (its own CSS). */
 @source '../';
 @source not '../copilot';
-@source not '../pages/DeviceDashboard.vue';
-@source not '../pages/DeviceListPage.vue';
-@source not '../pages/BillHistoryPage.vue';
-@source not '../pages/SignInPage.vue';
-@source not '../pages/AIRecommendationsPage.vue';
-@source not '../pages/ErrorNotFound.vue';
-@source not '../components/BillCalculatorModal.vue';
-@source not '../components/CopilotChatMount.vue';
-@source not '../components/LgAccountDialog.vue';
-@source not '../components/MonthRangePicker.vue';
-@source not '../components/ProfileMenu.vue';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -210,19 +194,13 @@
   --color-blue-950: oklch(97% 0.014 254.604);
 }
 
-/* `components`, not `base`: these must beat Quasar's own `body` rule, and the
-   quasar layer sits above base (see postcss.config.js). Body font-size stays
-   Quasar's 14px for the legacy pages; new components set sizes explicitly. */
-@layer components {
-  /* Quasar's `.flex` also sets `flex-wrap: wrap`; Tailwind's `flex` assumes
-     nowrap. Scoped to redesigned routes (html.new-ui, set by useTheme) so the
-     legacy pages keep Quasar's behaviour. A `flex-wrap` utility still wins. */
-  .new-ui .flex {
-    flex-wrap: nowrap;
-  }
-
+@layer base {
+  /* 14px body text, as the app has always used; components set their own sizes. */
   body {
     font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    -webkit-tap-highlight-color: transparent;
     background-color: var(--background);
     color: var(--foreground);
     -webkit-font-smoothing: antialiased;
@@ -290,11 +268,69 @@
   }
 }
 
-/* Legacy page helper, kept until DeviceDashboard is replaced (Phase 4). */
-.sticky-header {
-  position: sticky;
-  top: 0;
-  z-index: 100;
-  margin: -16px -16px 0 -16px;
-  border-radius: 0 !important;
+/* CopilotKit chat (AI Insights) on the app's tokens, so it follows dark mode.
+   CopilotKit's stylesheet is unlayered and sets these variables on :root;
+   setting them on the mount wrapper wins by inheritance. */
+.copilot-theme {
+  --copilot-kit-primary-color: var(--primary);
+  --copilot-kit-contrast-color: var(--primary-foreground);
+  --copilot-kit-background-color: var(--app-surface);
+  --copilot-kit-input-background-color: var(--app-surface);
+  --copilot-kit-secondary-color: var(--muted);
+  --copilot-kit-secondary-contrast-color: var(--app-ink);
+  --copilot-kit-separator-color: var(--border);
+  --copilot-kit-muted-color: var(--muted-foreground);
+  --copilot-kit-error-background: var(--color-red-50, #fef2f2);
+  --copilot-kit-error-border: var(--color-red-100, #fee2e2);
+  --copilot-kit-error-text: var(--color-red-700, #b91c1c);
+  --copilot-kit-shadow-sm: none;
+}
+.copilot-theme .copilotKitChat {
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  background: transparent;
+}
+.copilot-theme .copilotKitMessages {
+  background: transparent;
+}
+.copilot-theme .copilotKitMessagesContainer {
+  padding: 1.25rem 1rem 0.5rem;
+}
+.copilot-theme .copilotKitInputContainer {
+  padding: 0 1rem 1rem;
+  background: transparent;
+}
+.copilot-theme .copilotKitInput {
+  width: 100%;
+  min-height: 0;
+  border-radius: 1rem;
+  border-color: var(--input);
+  transition: border-color 150ms, box-shadow 150ms;
+}
+.copilot-theme .copilotKitInput:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 25%, transparent);
+}
+.copilot-theme .copilotKitInput textarea {
+  color: var(--app-ink);
+  background: transparent;
+}
+.copilot-theme .copilotKitInput textarea::placeholder {
+  color: var(--muted-foreground);
+}
+/* CopilotKit's stylesheet loads with the chat chunk, after this file, so
+   message rules need more specificity than its two-class selectors. */
+.copilot-theme .copilotKitMessage:is(.copilotKitUserMessage, .copilotKitAssistantMessage) {
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+.copilot-theme .copilotKitMessage.copilotKitUserMessage {
+  border-radius: 1rem 1rem 0.25rem 1rem;
+  padding: 0.5rem 0.875rem;
+}
+.copilot-theme .copilotKitMarkdown a {
+  color: var(--primary);
+}
+.copilot-theme .copilotKitMarkdown :is(code, pre) {
+  background: var(--muted);
 }

@@ -1,226 +1,145 @@
 <template>
-  <q-page class="bh-page">
-
-      <!-- Header -->
-      <div class="bh-topbar sticky-header">
-        <div class="bh-topbar-inner">
-          <q-btn flat dense round icon="arrow_back" color="white" @click="goBack" class="q-mr-sm" />
-          <div class="bh-topbar-icon">
-            <q-icon name="receipt_long" size="22px" color="white" />
-          </div>
-          <div>
-            <div class="bh-topbar-title">Bill History</div>
-            <div class="bh-topbar-sub">Saved electricity bill records</div>
-          </div>
-          <q-space />
-          <q-btn
-            v-if="bills.length > 0"
-            flat dense round icon="download" color="white"
-            @click="downloadCSV"
-          >
-            <q-tooltip>Download as CSV</q-tooltip>
-          </q-btn>
-          <ProfileMenu />
-        </div>
-      </div>
-
-      <div class="bh-content">
-
-        <!-- Loading -->
-        <div v-if="loading" class="text-center q-pa-xl">
-          <q-spinner size="50px" color="primary" />
-          <div class="q-mt-md text-grey-6">Loading bill history...</div>
-        </div>
-
-        <!-- Empty State -->
-        <div v-else-if="bills.length === 0" class="bh-empty">
-          <div class="bh-empty-icon"><q-icon name="receipt_long" size="48px" color="blue-3" /></div>
-          <div class="bh-empty-title">No saved bills yet</div>
-          <div class="bh-empty-sub">Bills saved from the calculator will appear here</div>
-        </div>
-
-        <template v-else>
-          <!-- Total Summary -->
-          <div class="bh-summary-card">
-            <div class="bh-summary-left">
-              <div class="bh-summary-label">Total AC Electricity Cost</div>
-              <div class="bh-summary-sub">Across all {{ bills.length }} record{{ bills.length > 1 ? 's' : '' }}</div>
-            </div>
-            <div class="bh-summary-amount">₱{{ totalBill }}</div>
-          </div>
-
-          <!-- View Toggle -->
-          <div class="bh-toolbar">
-            <div class="bh-record-count">
-              <q-icon name="folder_open" size="16px" class="q-mr-xs text-grey-6" />
-              <span>{{ bills.length }} record{{ bills.length > 1 ? 's' : '' }}</span>
-            </div>
-            <q-btn-toggle
-              v-model="viewMode"
-              toggle-color="primary"
-              flat
-              :options="[
-                { label: 'List', value: 'list', icon: 'list' },
-                { label: 'Card', value: 'card', icon: 'grid_view' },
-                { label: 'Chart', value: 'chart', icon: 'bar_chart' }
-              ]"
-              size="sm" dense unelevated
-            />
-          </div>
+  <q-page :style-fn="pageStyle" :class="{ 'bills-page--fill': fill }">
+    <div class="app-container page-stack bills-stack fade-up">
+      <PageHeader title="Billing" subtitle="Your aircon's share of each electricity bill.">
+        <template #actions>
+          <q-btn v-if="bills.length" outline no-caps color="primary" icon="download" label="Export CSV" @click="downloadCSV" />
+          <q-btn unelevated no-caps color="primary" icon="calculate" label="New bill" :to="newBillLink" />
         </template>
-      </div>
+      </PageHeader>
 
-      <!-- List / Card / Chart views -->
-      <div class="bh-content">
-      <!-- List View -->
-      <div v-if="bills.length > 0 && viewMode === 'list'">
-        <q-list bordered separator>
-          <q-item v-for="bill in bills" :key="bill.id" class="q-py-sm">
-            <q-item-section>
-              <q-item-label class="text-caption text-grey-7">
-                <q-icon name="date_range" size="xs" class="q-mr-xs" />{{ formatDateRange(bill.dateRange) }}
-              </q-item-label>
-              <q-item-label class="text-caption text-grey-5">{{ formatSavedAt(bill.savedAt) }}</q-item-label>
-            </q-item-section>
-            <q-item-section side>
-              <div class="text-right">
-                <div class="text-h6 text-positive text-weight-bold">₱{{ bill.calculatedBill?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</div>
-                <div class="text-caption text-grey-6">{{ bill.deviceTotalKwh }} kWh · {{ bill.daysActive }} days</div>
-              </div>
-            </q-item-section>
-            <q-item-section side>
-              <q-btn flat round dense icon="image" color="primary" size="sm" @click="downloadCardImage(bill)" :loading="downloadingId === bill.id">
-                <q-tooltip>Download as image</q-tooltip>
-              </q-btn>
-            </q-item-section>
-            <q-item-section side>
-              <q-btn flat round dense icon="delete" color="negative" size="sm" @click="confirmDelete(bill)" />
-            </q-item-section>
-          </q-item>
-        </q-list>
-      </div>
-
-      <!-- Card View -->
-      <div v-if="bills.length > 0 && viewMode === 'card'" class="overflow-hidden">
-        <div class="row q-col-gutter-md justify-center">
-          <div v-for="bill in bills" :key="bill.id" class="col-12 col-sm-6 col-md-4">
-            <div class="bill-card">
-
-              <!-- Card header -->
-              <div class="bc-header">
-                <div>
-                  <div class="bc-title">AC Device Usage Cost</div>
-                  <div class="bc-date">
-                    <q-icon name="date_range" size="13px" class="q-mr-xs" />{{ formatDateRange(bill.dateRange) }}
-                  </div>
-                </div>
-                <div class="bc-saved">{{ formatSavedAt(bill.savedAt) }}</div>
-              </div>
-
-              <!-- 2×2 stat chips -->
-              <div class="bc-stat-grid">
-                <div class="bc-chip">
-                  <div class="bc-chip-label">Household Amount Due</div>
-                  <div class="bc-chip-value blue">₱{{ bill.householdAmountDue?.toLocaleString() }}</div>
-                </div>
-                <div class="bc-chip">
-                  <div class="bc-chip-label">Household Total kWh</div>
-                  <div class="bc-chip-value blue">{{ bill.householdTotalKwh?.toLocaleString() }} kWh</div>
-                </div>
-                <div class="bc-chip">
-                  <div class="bc-chip-label">Rate per kWh</div>
-                  <div class="bc-chip-value teal">₱{{ bill.ratePerKwh }}</div>
-                </div>
-                <div class="bc-chip">
-                  <div class="bc-chip-label">Device Total kWh</div>
-                  <div class="bc-chip-value teal">{{ bill.deviceTotalKwh }} kWh</div>
-                </div>
-                <div class="bc-chip">
-                  <div class="bc-chip-label">Avg kWh/day</div>
-                  <div class="bc-chip-value purple">{{ bill.avgKwhPerDay }} kWh</div>
-                </div>
-                <div class="bc-chip">
-                  <div class="bc-chip-label">Days Active</div>
-                  <div class="bc-chip-value purple">{{ bill.daysActive }} days</div>
-                </div>
-                <div class="bc-chip bc-chip--full">
-                  <div class="bc-chip-label">Peak Day</div>
-                  <div class="bc-chip-value orange">{{ bill.peakDayKwh }} kWh</div>
-                </div>
-              </div>
-
-              <!-- Cost section -->
-              <div class="bc-cost-section">
-                <div class="bc-cost-label">YOUR AC ELECTRICITY COST</div>
-                <div class="bc-cost-amount">₱{{ bill.calculatedBill?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</div>
-                <div class="bc-cost-sub">for the selected period</div>
-              </div>
-
-              <!-- Actions -->
-              <div class="bc-actions">
-                <q-btn flat round dense icon="image" color="primary" size="sm" @click="downloadCardImage(bill)" :loading="downloadingId === bill.id">
-                  <q-tooltip>Download as image</q-tooltip>
-                </q-btn>
-                <q-btn flat round dense icon="delete" color="negative" size="sm" @click="confirmDelete(bill)">
-                  <q-tooltip>Delete record</q-tooltip>
-                </q-btn>
-              </div>
-
-            </div>
-          </div>
+      <!-- Loading -->
+      <template v-if="loading">
+        <div class="tile-grid">
+          <StatTile v-for="i in 4" :key="i" label=" " loading />
         </div>
-      </div>
+        <div class="app-panel q-pa-lg"><q-skeleton type="rect" height="220px" /></div>
+      </template>
 
-      <!-- Chart View -->
-      <div v-if="bills.length > 0 && viewMode === 'chart'">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-caption text-grey-7 q-mb-sm">AC Electricity Cost per Period (₱)</div>
-            <div class="line-chart-container">
-              <svg class="line-chart" viewBox="0 0 600 220" preserveAspectRatio="none">
-                <line v-for="i in 5" :key="'grid-' + i" :x1="50" :y1="i * 40" :x2="580" :y2="i * 40" stroke="#e0e0e0" stroke-width="1" />
-                <text
-                  v-for="(bill, index) in chartBills" :key="'label-' + index"
-                  :x="getChartX(index)" y="215"
-                  text-anchor="middle" font-size="10" fill="#666"
-                >{{ index % chartLabelInterval === 0 ? bill.shortLabel : '' }}</text>
-                <text v-for="i in 6" :key="'ylabel-' + i" x="45" :y="200 - (i - 1) * 40 + 5" text-anchor="end" font-size="10" fill="#666">{{ ((maxBill / 5) * (i - 1)).toFixed(0) }}</text>
-                <polyline :points="chartLinePoints" fill="none" stroke="#43a047" stroke-width="2" stroke-linejoin="round" />
-                <polygon :points="chartAreaPoints" fill="rgba(67, 160, 71, 0.1)" />
-                <circle
-                  v-for="(bill, index) in chartBills" :key="'point-' + index"
-                  :cx="getChartX(index)" :cy="getChartY(bill.calculatedBill)"
-                  r="4" fill="#43a047" stroke="white" stroke-width="2"
-                >
-                  <title>{{ formatDateRange(bill.dateRange) }}: ₱{{ bill.calculatedBill }}</title>
-                </circle>
-              </svg>
-            </div>
-          </q-card-section>
-        </q-card>
-      </div>
+      <!-- Empty -->
+      <AppPanel v-else-if="bills.length === 0" padding="none">
+        <EmptyState
+          icon="receipt_long"
+          tone="cost"
+          title="No saved bills yet"
+          text="Pick the period your electricity bill covers in Energy, then use Calculate bill."
+        >
+          <q-btn unelevated no-caps color="primary" icon="calculate" label="Calculate your first bill" :to="newBillLink" />
+        </EmptyState>
+      </AppPanel>
 
-      </div><!-- end bh-content views -->
+      <template v-else>
+        <!-- Summary -->
+        <div class="tile-grid">
+          <StatTile label="Total AC cost" icon="payments" tone="cost" :value="`₱${totalBill}`" :caption="`Across ${bills.length} bill${bills.length > 1 ? 's' : ''}`" />
+          <StatTile label="Average per bill" icon="functions" tone="cost" :value="`₱${averageBill}`" caption="AC share of each bill" />
+          <StatTile label="AC energy" icon="bolt" tone="energy" :value="totalKwh" unit="kWh" caption="Total on saved bills" />
+          <StatTile label="Average rate" icon="sell" tone="peak" :value="`₱${averageRate}`" unit="/kWh" caption="From your electric bills" />
+        </div>
 
-    <!-- Delete Confirm Dialog -->
+        <div ref="mainEl" class="bills-main" :class="{ 'bills-main--side': sideBySide }" :style="fill ? { minHeight: `${mainMin}px` } : null">
+        <!-- Trend -->
+        <AppPanel title="Cost per bill" caption="Oldest to newest" icon="bar_chart" tone="cost">
+          <BarChart
+            :bars="chartBars"
+            unit="₱"
+            :height="chartHeight"
+            :decimals="0"
+            aria-label="AC electricity cost per saved bill"
+            style="--bar-color: var(--tone-cost)"
+          >
+            <template #tooltip="{ bar }">
+              <div class="bc-tt-title">{{ formatDateRange(bar.meta.dateRange) }}</div>
+              <div class="bc-tt-value">₱{{ money(bar.value) }}</div>
+              <div class="bc-tt-sub">{{ bar.meta.deviceTotalKwh }} kWh · ₱{{ bar.meta.ratePerKwh }}/kWh</div>
+            </template>
+          </BarChart>
+        </AppPanel>
+
+        <!-- Records -->
+        <AppPanel title="Saved bills" :caption="`${bills.length} record${bills.length > 1 ? 's' : ''}`" icon="folder_open" tone="neutral" class="bills-records">
+          <template #actions>
+            <SegmentedControl
+              v-if="$q.screen.gt.xs"
+              v-model="viewMode"
+              label="View"
+              :options="[
+                { label: 'Table', value: 'table', icon: 'table_rows' },
+                { label: 'Cards', value: 'card', icon: 'grid_view' },
+              ]"
+            />
+          </template>
+
+          <!-- Table -->
+          <div v-if="view === 'table'" class="bill-table-wrap">
+            <table class="bill-table">
+              <thead>
+                <tr>
+                  <th>Period</th>
+                  <th class="num">AC used</th>
+                  <th class="num">Days</th>
+                  <th class="num">Rate</th>
+                  <th class="num">AC cost</th>
+                  <th class="hide-md">Saved</th>
+                  <th><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="bill in bills" :key="bill.id">
+                  <td class="period">{{ formatDateRange(bill.dateRange) }}</td>
+                  <td class="num">{{ bill.deviceTotalKwh }} <small>kWh</small></td>
+                  <td class="num">{{ bill.daysActive }}</td>
+                  <td class="num">₱{{ money(bill.ratePerKwh) }}</td>
+                  <td class="num cost">₱{{ money(bill.calculatedBill) }}</td>
+                  <td class="hide-md saved">{{ formatSavedAt(bill.savedAt) }}</td>
+                  <td class="actions">
+                    <q-btn flat round dense icon="image" class="text-muted" :aria-label="`Download image for ${formatDateRange(bill.dateRange)}`" :loading="downloadingId === bill.id" @click="downloadCardImage(bill)">
+                      <q-tooltip>Download as image</q-tooltip>
+                    </q-btn>
+                    <q-btn flat round dense icon="delete" class="text-muted" :aria-label="`Delete ${formatDateRange(bill.dateRange)}`" @click="confirmDelete(bill)">
+                      <q-tooltip>Delete</q-tooltip>
+                    </q-btn>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Cards -->
+          <div v-else class="bill-grid">
+            <BillCard
+              v-for="bill in bills"
+              :key="bill.id"
+              :bill="bill"
+              :period="formatDateRange(bill.dateRange)"
+              :saved-at="formatSavedAt(bill.savedAt)"
+            >
+              <template #actions>
+                <q-btn flat dense no-caps icon="image" label="Image" color="primary" :loading="downloadingId === bill.id" @click="downloadCardImage(bill)" />
+                <q-btn flat dense no-caps icon="delete" label="Delete" color="negative" @click="confirmDelete(bill)" />
+              </template>
+            </BillCard>
+          </div>
+        </AppPanel>
+        </div>
+      </template>
+    </div>
+
+    <!-- Delete confirm -->
     <q-dialog v-model="showDeleteDialog">
-      <q-card style="min-width: 280px">
-        <q-card-section>
-          <div class="text-h6">Delete Bill Record?</div>
-          <div class="text-caption text-grey-7 q-mt-xs">{{ formatDateRange(billToDelete?.dateRange) }}</div>
-        </q-card-section>
-        <q-card-actions align="right">
-          <q-btn flat label="Cancel" color="grey" v-close-popup />
-          <q-btn flat label="Delete" color="negative" @click="deleteBill" :loading="deleting" />
-        </q-card-actions>
-      </q-card>
+      <DialogShell title="Delete this bill?" :subtitle="formatDateRange(billToDelete?.dateRange)" icon="delete" tone="negative" width="400px">
+        <p class="q-mb-none text-muted">The saved record is removed from your bill history. This can't be undone.</p>
+        <template #actions>
+          <q-btn v-close-popup flat label="Cancel" class="text-muted" />
+          <q-btn unelevated label="Delete" color="negative" :loading="deleting" @click="deleteBill" />
+        </template>
+      </DialogShell>
     </q-dialog>
-
   </q-page>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, onBeforeUnmount } from 'vue';
 import html2canvas from 'html2canvas';
 import { useRouter } from 'vue-router';
 import { useQuasar } from 'quasar';
@@ -228,15 +147,57 @@ import { auth, firestore } from 'src/boot/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { collection, getDocs, deleteDoc, doc, query, orderBy } from 'firebase/firestore';
 import { useAuthStore } from 'src/stores/authStore';
-import ProfileMenu from 'src/components/ProfileMenu.vue';
+import { useDeviceStore } from 'src/stores/deviceStore';
+import PageHeader from 'src/components/ui/PageHeader.vue';
+import AppPanel from 'src/components/ui/AppPanel.vue';
+import StatTile from 'src/components/ui/StatTile.vue';
+import EmptyState from 'src/components/ui/EmptyState.vue';
+import SegmentedControl from 'src/components/ui/SegmentedControl.vue';
+import DialogShell from 'src/components/ui/DialogShell.vue';
+import BarChart from 'src/components/charts/BarChart.vue';
+import BillCard from 'src/components/BillCard.vue';
 
 const router = useRouter();
 const $q = useQuasar();
+
+// Tablet / desktop: the page is exactly the window height and the saved bills
+// list scrolls inside its panel, so the page itself never scrolls. Wide screens
+// put the chart beside the list; narrower ones stack them (chart ≈ a third). Phones scroll the page as before.
+const fill = computed(() => $q.screen.gt.xs && $q.screen.height >= 560);
+// The page is at least the window height; the chart and records share what
+// is left. On short windows it grows (and scrolls) so the records still show
+// a header and about 3 rows.
+const pageStyle = (offset, height) => ({ minHeight: `${height - offset}px` });
+
+const mainEl = ref(null);
+const mainHeight = ref(0);
+let observer = null;
+watch(mainEl, (el) => {
+  observer?.disconnect();
+  if (!el) return;
+  observer = new ResizeObserver(([entry]) => (mainHeight.value = Math.round(entry.contentRect.height)));
+  observer.observe(el);
+});
+onBeforeUnmount(() => observer?.disconnect());
+// 96 px: the chart panel's title row and padding.
+// Wide screens: chart and list side by side, both full height.
+const sideBySide = computed(() => fill.value && $q.screen.width >= 1200);
+// Records panel: padding + title + table header + 3 rows. Stacked, the
+// chart panel (at its smallest, 120px chart) sits above it.
+const RECORDS_MIN = 320;
+const mainMin = computed(() => (sideBySide.value ? RECORDS_MIN : 120 + 96 + 20 + RECORDS_MIN));
+const chartHeight = computed(() => {
+  if (!fill.value || !mainHeight.value) return 240;
+  if (sideBySide.value) return Math.max(180, mainHeight.value - 96);
+  return Math.round(Math.min(220, Math.max(120, mainHeight.value * 0.32 - 96)));
+});
 const authStore = useAuthStore();
+const deviceStore = useDeviceStore();
 
 const bills = ref([]);
 const loading = ref(true);
-const viewMode = ref('card');
+const viewMode = ref('table');
+const view = computed(() => ($q.screen.lt.sm ? 'card' : viewMode.value));
 const showDeleteDialog = ref(false);
 const billToDelete = ref(null);
 const deleting = ref(false);
@@ -244,73 +205,75 @@ const downloadingId = ref(null);
 let currentUid = null;
 let unsubscribeAuth = null;
 
-const totalBill = computed(() =>
-  bills.value.reduce((sum, b) => sum + (b.calculatedBill || 0), 0)
-    .toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-);
+// New bills are calculated from a range on Energy.
+const newBillLink = deviceStore.selectedDevice ? { path: '/energy', query: { view: 'daily' } } : '/devices';
 
-// Chart — show oldest to newest
-const chartBills = computed(() =>
-  [...bills.value].reverse().map(b => ({
-    ...b,
-    shortLabel: b.dateRange?.split('–')[0]?.trim().slice(5) || ''
+const money = (v) => Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const totalBill = computed(() => money(bills.value.reduce((sum, b) => sum + (b.calculatedBill || 0), 0)));
+const averageBill = computed(() =>
+  money(bills.value.length ? bills.value.reduce((s, b) => s + (b.calculatedBill || 0), 0) / bills.value.length : 0)
+);
+const totalKwh = computed(() =>
+  bills.value.reduce((s, b) => s + (Number(b.deviceTotalKwh) || 0), 0).toLocaleString(undefined, { maximumFractionDigits: 1 })
+);
+const averageRate = computed(() => {
+  const rated = bills.value.filter((b) => b.ratePerKwh > 0);
+  return rated.length ? (rated.reduce((s, b) => s + Number(b.ratePerKwh), 0) / rated.length).toFixed(2) : '0.00';
+});
+
+// Chart — oldest to newest
+const shortStart = (range) => {
+  const start = range?.split('–')[0]?.trim() || '';
+  const seg = start.split('/').map(Number);
+  if (seg.length === 3) return new Date(seg[0], seg[1] - 1, seg[2]).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' });
+  if (seg.length === 2) return new Date(seg[0], seg[1] - 1, 1).toLocaleDateString('en-PH', { month: 'short', year: '2-digit' });
+  return start;
+};
+const chartBars = computed(() =>
+  [...bills.value].reverse().map((b) => ({
+    key: b.id,
+    label: shortStart(b.dateRange),
+    value: b.calculatedBill || 0,
+    ariaLabel: `${formatDateRange(b.dateRange)}: ₱${money(b.calculatedBill)}`,
+    meta: b,
   }))
 );
-const maxBill = computed(() => Math.max(...chartBills.value.map(b => b.calculatedBill || 0), 1));
-const chartLabelInterval = computed(() => {
-  const len = chartBills.value.length;
-  if (len <= 6) return 1;
-  if (len <= 12) return 2;
-  return 3;
-});
-const getChartX = (i) => 50 + i * (530 / (chartBills.value.length - 1 || 1));
-const getChartY = (v) => 200 - (v / maxBill.value) * 200;
-const chartLinePoints = computed(() => chartBills.value.map((b, i) => `${getChartX(i)},${getChartY(b.calculatedBill)}`).join(' '));
-const chartAreaPoints = computed(() => {
-  const pts = chartBills.value.map((b, i) => `${getChartX(i)},${getChartY(b.calculatedBill)}`).join(' ');
-  return `${pts} ${getChartX(chartBills.value.length - 1)},200 ${getChartX(0)},200`;
-});
-
-const goBack = () => router.back();
 
 const downloadCardImage = async (bill) => {
   downloadingId.value = bill.id;
   const el = document.createElement('div');
-  el.style.cssText = 'position:fixed;left:-9999px;top:0;width:380px;font-family:Roboto,sans-serif;border-radius:16px;border:1.5px solid #90caf9;background:linear-gradient(145deg,#f0f7ff 0%,#f0fff4 100%);overflow:hidden;padding:18px 18px 0';
+  el.style.cssText = "position:fixed;left:-9999px;top:0;width:380px;font-family:'Inter Variable',Inter,'Segoe UI',sans-serif;border-radius:20px;border:1px solid #e3eaf5;background:#ffffff;overflow:hidden;padding:20px;color:#0b1f4b";
 
-  const chip = (label, value, color) => `
-    <div style="background:white;border-radius:10px;padding:9px 11px;border:1px solid #e3eaf5">
-      <div style="font-size:10px;color:#999;font-weight:600;text-transform:uppercase;letter-spacing:0.3px;margin-bottom:3px">${label}</div>
-      <div style="font-size:14px;font-weight:700;color:${color}">${value}</div>
+  const fact = (label, value) => `
+    <div style="background:#f6f9fe;padding:10px 12px">
+      <div style="font-size:11px;color:#64748b;font-weight:600;margin-bottom:2px">${label}</div>
+      <div style="font-size:15px;font-weight:700;color:#0b1f4b">${value}</div>
     </div>`;
+
+  const share = bill.deviceTotalKwh > 0 && bill.householdTotalKwh > 0 ? Math.min(100, (bill.deviceTotalKwh / bill.householdTotalKwh) * 100) : null;
 
   el.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px">
       <div>
-        <div style="font-size:15px;font-weight:700;color:#1a1a1a;margin-bottom:3px">AC Device Usage Cost</div>
-        <div style="font-size:12px;color:#777;display:flex;align-items:center;gap:4px">📅 ${formatDateRange(bill.dateRange)}</div>
+        <div style="font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:#94a3b8">AC electricity cost</div>
+        <div style="font-size:14px;font-weight:600;color:#0b1f4b;margin-top:4px">${formatDateRange(bill.dateRange)}</div>
       </div>
-      <div style="font-size:11px;color:#aaa;text-align:right">${formatSavedAt(bill.savedAt)}</div>
+      <div style="font-size:11px;color:#94a3b8;text-align:right">${formatSavedAt(bill.savedAt)}</div>
     </div>
-
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
-      ${chip('Household Amount Due', '₱' + bill.householdAmountDue?.toLocaleString(), '#1565c0')}
-      ${chip('Household Total kWh', bill.householdTotalKwh?.toLocaleString() + ' kWh', '#1565c0')}
-      ${chip('Rate per kWh', '₱' + bill.ratePerKwh, '#00796b')}
-      ${chip('Device Total kWh', bill.deviceTotalKwh + ' kWh', '#00796b')}
-      ${chip('Avg kWh/day', bill.avgKwhPerDay + ' kWh', '#6a1b9a')}
-      ${chip('Days Active', bill.daysActive + ' days', '#6a1b9a')}
-      <div style="grid-column:span 2;background:white;border-radius:10px;padding:9px 11px;border:1px solid #e3eaf5">
-        <div style="font-size:10px;color:#999;font-weight:600;text-transform:uppercase;letter-spacing:0.3px;margin-bottom:3px">Peak Day</div>
-        <div style="font-size:14px;font-weight:700;color:#e65100">${bill.peakDayKwh} kWh</div>
-      </div>
+    <div style="font-size:40px;font-weight:800;color:#16a34a;line-height:1;letter-spacing:-1px;margin-bottom:16px">₱${money(bill.calculatedBill)}</div>
+    ${share != null ? `
+    <div style="display:flex;justify-content:space-between;font-size:12px;color:#64748b;margin-bottom:6px"><span>AC share of household use</span><b style="color:#0b1f4b">${share.toFixed(1)}%</b></div>
+    <div style="height:8px;border-radius:999px;background:#eef3fb;overflow:hidden;margin-bottom:16px"><div style="height:100%;width:${share}%;border-radius:999px;background:#2279dc"></div></div>` : ''}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#e3eaf5;border:1px solid #e3eaf5;border-radius:14px;overflow:hidden">
+      ${fact('Rate', '₱' + money(bill.ratePerKwh) + '/kWh')}
+      ${fact('AC used', bill.deviceTotalKwh + ' kWh')}
+      ${fact('Household bill', '₱' + (bill.householdAmountDue?.toLocaleString() ?? '—'))}
+      ${fact('Household use', (bill.householdTotalKwh?.toLocaleString() ?? '—') + ' kWh')}
+      ${fact('Average / day', bill.avgKwhPerDay + ' kWh')}
+      ${fact('Days active', bill.daysActive)}
     </div>
-
-    <div style="background:white;border-radius:12px;border:1px solid #c8e6c9;text-align:center;padding:14px 12px 12px;margin-bottom:18px">
-      <div style="font-size:10px;font-weight:600;color:#999;letter-spacing:0.8px;text-transform:uppercase;margin-bottom:4px">YOUR AC ELECTRICITY COST</div>
-      <div style="font-size:2.4rem;font-weight:800;color:#2e7d32;line-height:1.1;letter-spacing:-1px">₱${bill.calculatedBill?.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</div>
-      <div style="font-size:11px;color:#bbb;margin-top:4px">for the selected period</div>
-    </div>`;
+    <div style="margin-top:14px;font-size:11px;color:#94a3b8;text-align:center">LG Energy Monitor</div>`;
 
   document.body.appendChild(el);
   try {
@@ -412,7 +375,7 @@ const deleteBill = async () => {
 
 onMounted(() => {
   unsubscribeAuth = onAuthStateChanged(auth, (user) => {
-    if (!user) { router.replace('/signin'); return; }
+    if (!user) { router.replace('/login'); return; }
     authStore.setUser(user);
     currentUid = user.uid;
     fetchBills();
@@ -425,234 +388,118 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* Page */
-.bh-page {
-  background: #f4f6fb;
-  min-height: 100vh;
-  padding: 0;
-}
-
-/* Top bar */
-.bh-topbar {
-  background: linear-gradient(135deg, #1565c0 0%, #1976d2 60%, #1e88e5 100%);
-  padding: 0 16px;
-}
-.bh-topbar-inner {
+.bills-main {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 0;
+  flex-direction: column;
+  gap: 16px;
 }
-.bh-topbar-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: rgba(255,255,255,0.18);
+@media (min-width: 600px) {
+  .bills-main {
+    gap: 20px;
+  }
+}
+.bills-page--fill {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+  flex-direction: column;
 }
-.bh-topbar-title {
-  font-size: 20px;
-  font-weight: 700;
-  color: white;
-  line-height: 1.2;
+.bills-page--fill .bills-stack {
+  flex: 1 0 auto;
+  padding-bottom: 24px;
 }
-.bh-topbar-sub {
-  font-size: 12px;
-  color: rgba(255,255,255,0.75);
+.bills-page--fill .bills-main {
+  flex: 1 1 0;
 }
-
-/* Content wrapper */
-.bh-content {
-  padding: 20px 16px;
-  max-width: 1400px;
-  margin: 0 auto;
-}
-
-/* Summary card */
-.bh-summary-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: linear-gradient(135deg, #e8f5e9 0%, #f0f7ff 100%);
-  border: 1.5px solid #a5d6a7;
-  border-radius: 16px;
-  padding: 20px 28px;
-  margin-bottom: 20px;
-}
-.bh-summary-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: #555;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 4px;
-}
-.bh-summary-sub {
-  font-size: 12px;
-  color: #999;
-}
-.bh-summary-amount {
-  font-size: 2.4rem;
-  font-weight: 800;
-  color: #2e7d32;
-  letter-spacing: -1px;
-}
-
-/* Toolbar */
-.bh-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-.bh-record-count {
-  display: flex;
-  align-items: center;
-  font-size: 13px;
-  color: #777;
-  font-weight: 500;
-}
-
-/* Empty state */
-.bh-empty {
-  text-align: center;
-  padding: 80px 20px;
-}
-.bh-empty-icon {
-  width: 80px;
-  height: 80px;
-  border-radius: 20px;
-  background: #e3f2fd;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto 16px;
-}
-.bh-empty-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: #444;
-  margin-bottom: 6px;
-}
-.bh-empty-sub {
-  font-size: 13px;
-  color: #aaa;
-}
-
-.line-chart-container { width: 100%; padding: 10px 0; }
-.line-chart { display: block; width: 100%; height: 280px; }
-.line-chart circle:hover { r: 6; cursor: pointer; }
-
-/* Bill card */
-.bill-card {
-  border-radius: 16px;
-  background: linear-gradient(145deg, #f0f7ff 0%, #f0fff4 100%);
-  border: 1.5px solid #90caf9;
-  overflow: hidden;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-  padding: 16px 16px 0;
-}
-.bill-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 6px 20px rgba(25, 118, 210, 0.15);
-}
-
-.bc-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 14px;
-}
-.bc-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: #1a1a1a;
-  margin-bottom: 3px;
-}
-.bc-date {
-  display: flex;
-  align-items: center;
-  font-size: 12px;
-  color: #777;
-}
-.bc-saved {
-  font-size: 11px;
-  color: #aaa;
-  white-space: nowrap;
-  margin-left: 8px;
-  flex-shrink: 0;
-}
-
-/* Stat chips */
-.bc-stat-grid {
+.bills-main--side {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 12px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
 }
-.bc-chip {
-  background: white;
-  border-radius: 10px;
-  padding: 8px 10px;
-  border: 1px solid #e3eaf5;
+.bills-main--side > * {
+  min-height: 0;
 }
-.bc-chip--full {
-  grid-column: span 2;
+.bills-page--fill .bills-records {
+  flex: 1;
+  min-height: 0;
 }
-.bc-chip-label {
-  font-size: 10px;
-  color: #999;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
-  margin-bottom: 3px;
+.bills-page--fill .bill-table-wrap,
+.bills-page--fill .bill-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
-.bc-chip-value {
-  font-size: 14px;
-  font-weight: 700;
+.bills-page--fill .bill-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--app-surface);
 }
-.bc-chip-value.blue   { color: #1565c0; }
-.bc-chip-value.teal   { color: #00796b; }
-.bc-chip-value.purple { color: #6a1b9a; }
-.bc-chip-value.orange { color: #e65100; }
-
-/* Cost section */
-.bc-cost-section {
-  background: white;
-  border-radius: 12px;
-  border: 1px solid #c8e6c9;
-  text-align: center;
-  padding: 12px 10px 10px;
-  margin-bottom: 0;
+.bill-table-wrap {
+  overflow-x: auto;
+  margin: 0 -8px;
 }
-.bc-cost-label {
-  font-size: 10px;
+.bill-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.bill-table th {
+  text-align: left;
+  font-size: 12px;
   font-weight: 600;
-  color: #999;
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
-  margin-bottom: 3px;
+  color: var(--app-muted);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--app-border);
+  white-space: nowrap;
 }
-.bc-cost-amount {
-  font-size: 2rem;
-  font-weight: 800;
-  color: #2e7d32;
-  line-height: 1.1;
-  letter-spacing: -1px;
+.bill-table td {
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--app-border);
+  color: var(--app-ink);
+  white-space: nowrap;
 }
-.bc-cost-sub {
-  font-size: 10px;
-  color: #bbb;
-  margin-top: 3px;
+.bill-table tbody tr:last-child td {
+  border-bottom: 0;
 }
-
-/* Actions */
-.bc-actions {
-  display: flex;
-  justify-content: flex-end;
-  padding: 4px 0 6px;
+.bill-table tbody tr:hover td {
+  background: var(--app-surface-2);
+}
+.bill-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.bill-table small {
+  color: var(--app-muted);
+}
+.bill-table .period {
+  font-weight: 600;
+}
+.bill-table .cost {
+  font-weight: 700;
+  color: var(--tone-cost);
+}
+.bill-table .saved {
+  color: var(--app-faint);
+  font-size: 12.5px;
+}
+.bill-table .actions {
+  text-align: right;
+  width: 1%;
+}
+@media (max-width: 1023px) {
+  .hide-md {
+    display: none;
+  }
+}
+.bill-grid {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
 }
 </style>

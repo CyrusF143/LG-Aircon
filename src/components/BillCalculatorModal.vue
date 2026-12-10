@@ -1,146 +1,108 @@
 <template>
-  <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)" @hide="onDialogHide">
-    <q-card class="bill-calculator-card">
+  <q-dialog
+    :model-value="modelValue"
+    transition-show="scale"
+    transition-hide="scale"
+    @update:model-value="emit('update:modelValue', $event)"
+    @hide="onDialogHide"
+  >
+    <DialogShell
+      title="Calculate electricity bill"
+      :subtitle="periodLabel || displayDateRange || 'Estimate your AC energy cost'"
+      icon="calculate"
+      tone="cost"
+      width="480px"
+      popup
+    >
+      <!-- Inputs -->
+      <div v-if="!calculatedBill" class="calc-form">
+        <p class="calc-intro">
+          Enter the totals from your household electric bill. The app works out the rate per kWh
+          and applies it to the <b>{{ energyStats?.total || '0.00' }} kWh</b> your AC used.
+        </p>
 
-      <!-- Header -->
-      <div class="modal-header">
-        <div class="header-icon-wrap">
-          <q-icon name="bolt" size="28px" color="white" />
-        </div>
-        <div>
-          <div class="text-h6 text-white text-weight-bold">Calculate Electricity Bill</div>
-          <div class="text-caption text-blue-2 date-range-header" v-if="displayDateRange">
-            <q-icon name="date_range" size="12px" class="q-mr-xs" />{{ displayDateRange }}
+        <q-input
+          v-model.number="billCalc.totalAmountDue"
+          type="number"
+          outlined
+          label="Total amount due"
+          prefix="₱"
+          inputmode="decimal"
+          :rules="[val => !val || val > 0 || 'Must be greater than 0']"
+          hide-bottom-space
+        >
+          <template #prepend><q-icon name="receipt_long" /></template>
+        </q-input>
+
+        <q-input
+          v-model.number="billCalc.totalKwhUsed"
+          type="number"
+          outlined
+          label="Total kWh used"
+          suffix="kWh"
+          inputmode="decimal"
+          :rules="[val => !val || val > 0 || 'Must be greater than 0']"
+          hide-bottom-space
+        >
+          <template #prepend><q-icon name="electric_meter" /></template>
+        </q-input>
+
+        <div class="calc-preview" :class="{ 'calc-preview--ready': previewRate }">
+          <div>
+            <div class="calc-preview-label">Rate per kWh</div>
+            <div class="calc-preview-value">{{ previewRate ? `₱${previewRate}` : '—' }}</div>
           </div>
-          <div class="text-caption text-blue-2" v-else>Estimate your AC energy cost</div>
+          <q-icon name="arrow_forward" class="text-faint" />
+          <div class="text-right">
+            <div class="calc-preview-label">AC cost</div>
+            <div class="calc-preview-value calc-preview-cost">{{ previewCost ? `₱${previewCost}` : '—' }}</div>
+          </div>
         </div>
-        <q-space />
-        <q-btn flat round dense icon="close" color="white" v-close-popup />
       </div>
 
-      <q-card-section class="q-pt-lg q-pb-sm q-px-lg" style="overflow-y: auto; flex: 1;">
-
-        <!-- Input fields -->
-        <div v-if="!calculatedBill" class="input-group q-mb-md">
-          <div class="input-label">
-            <q-icon name="receipt_long" size="16px" class="q-mr-xs text-primary" />
-            Household Total Amount Due
-          </div>
-          <q-input
-            v-model.number="billCalc.totalAmountDue"
-            type="number"
-            outlined
-            dense
-            prefix="₱"
-            placeholder="0.00"
-            :rules="[val => !val || val > 0 || 'Must be greater than 0']"
-            class="styled-input"
-            hide-bottom-space
-          />
+      <!-- Result -->
+      <transition name="slide-fade">
+        <div v-if="calculatedBill" ref="billResultRef" class="calc-result">
+          <BillCard :bill="resultBill" :period="periodLabel || displayDateRange" :detailed="false" />
         </div>
+      </transition>
 
-        <div v-if="!calculatedBill" class="input-group q-mb-lg">
-          <div class="input-label">
-            <q-icon name="electric_meter" size="16px" class="q-mr-xs text-primary" />
-            Household Total kWh Used
-          </div>
-          <q-input
-            v-model.number="billCalc.totalKwhUsed"
-            type="number"
-            outlined
-            dense
-            suffix="kWh"
-            placeholder="0.00"
-            :rules="[val => !val || val > 0 || 'Must be greater than 0']"
-            class="styled-input"
-            hide-bottom-space
+      <template #actions>
+        <template v-if="!calculatedBill">
+          <q-btn v-close-popup flat label="Cancel" class="text-muted" />
+          <q-btn
+            label="Calculate"
+            color="primary"
+            icon="calculate"
+            unelevated
+            :disable="!billCalc.totalAmountDue || !billCalc.totalKwhUsed || !energyStats"
+            @click="calculateBill"
           />
-        </div>
-
-        <!-- Result Display -->
-        <transition name="slide-fade">
-          <div ref="billResultRef" v-if="calculatedBill">
-            <div class="result-card">
-
-              <!-- Card header -->
-              <div class="result-card-header">
-                <div>
-                  <div class="result-title">AC Device Usage Cost</div>
-                  <div class="result-date">
-                    <q-icon name="date_range" size="13px" class="q-mr-xs" />{{ displayDateRange }}
-                  </div>
-                </div>
-                <q-icon name="electric_bolt" size="28px" color="primary" class="result-icon" />
-              </div>
-
-              <!-- 4-stat grid -->
-              <div class="stat-grid">
-                <div class="stat-chip">
-                  <div class="stat-chip-label">Household Amount Due</div>
-                  <div class="stat-chip-value blue">₱{{ billCalc.totalAmountDue?.toLocaleString() }}</div>
-                </div>
-                <div class="stat-chip">
-                  <div class="stat-chip-label">Household Total kWh</div>
-                  <div class="stat-chip-value blue">{{ billCalc.totalKwhUsed?.toLocaleString() }} kWh</div>
-                </div>
-                <div class="stat-chip">
-                  <div class="stat-chip-label">Rate per kWh</div>
-                  <div class="stat-chip-value teal">₱{{ ratePerKwh }}</div>
-                </div>
-                <div class="stat-chip">
-                  <div class="stat-chip-label">Device Total kWh</div>
-                  <div class="stat-chip-value teal">{{ energyStats?.total || '0.00' }} kWh</div>
-                </div>
-              </div>
-
-              <!-- Cost result -->
-              <div class="result-cost-section">
-                <div class="result-cost-label">YOUR AC ELECTRICITY COST</div>
-                <div class="result-amount">₱{{ calculatedBill }}</div>
-                <div class="result-sub">for the selected period</div>
-              </div>
-
-            </div>
-          </div>
-        </transition>
-      </q-card-section>
-
-      <!-- Actions -->
-      <q-separator />
-      <q-card-actions class="q-px-lg q-pb-lg q-pt-md" align="right">
-        <q-btn v-if="!calculatedBill" flat label="Close" color="grey-7" class="q-mr-xs" v-close-popup />
-        <q-btn v-else flat label="Recalculate" color="primary" icon="refresh" class="q-mr-xs" @click="calculatedBill = null; ratePerKwh = null" />
-        <q-btn
-          v-if="!calculatedBill"
-          label="Calculate"
-          color="primary"
-          icon="calculate"
-          unelevated
-          class="action-btn"
-          @click="calculateBill"
-          :disable="!billCalc.totalAmountDue || !billCalc.totalKwhUsed || !energyStats"
-        />
-        <q-btn
-          v-else
-          label="Save as Image"
-          color="positive"
-          icon="save_alt"
-          unelevated
-          class="action-btn"
-          @click="saveAsImage"
-          :loading="savingImage"
-        />
-      </q-card-actions>
-
-    </q-card>
+        </template>
+        <template v-else>
+          <q-btn flat color="primary" icon="edit" label="Edit" @click="calculatedBill = null; ratePerKwh = null" />
+          <q-btn
+            label="Save & download"
+            color="positive"
+            icon="save_alt"
+            unelevated
+            :loading="savingImage"
+            @click="saveAsImage"
+          />
+        </template>
+      </template>
+    </DialogShell>
   </q-dialog>
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useQuasar } from 'quasar';
+import html2canvas from 'html2canvas';
 import { auth, firestore } from 'src/boot/firebase';
 import { collection, addDoc } from 'firebase/firestore';
+import DialogShell from 'src/components/ui/DialogShell.vue';
+import BillCard from 'src/components/BillCard.vue';
 
 const props = defineProps({
   modelValue: {
@@ -151,6 +113,8 @@ const props = defineProps({
     type: Object,
     default: null
   },
+  /** Shown to the user, e.g. "Nov 27, 2026 – Dec 11, 2026" (displayDateRange is what is saved). */
+  periodLabel: { type: String, default: '' },
   displayDateRange: {
     type: String,
     default: ''
@@ -167,6 +131,25 @@ const ratePerKwh = ref(null);
 const savingImage = ref(false);
 const billResultRef = ref(null);
 
+// Live preview while typing
+const previewRate = computed(() => {
+  const { totalAmountDue: a, totalKwhUsed: k } = billCalc.value;
+  return a > 0 && k > 0 ? (a / k).toFixed(2) : null;
+});
+const previewCost = computed(() =>
+  previewRate.value && props.energyStats
+    ? (previewRate.value * parseFloat(props.energyStats.total)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : null
+);
+
+const resultBill = computed(() => ({
+  calculatedBill: calculatedBill.value,
+  ratePerKwh: ratePerKwh.value,
+  deviceTotalKwh: props.energyStats?.total,
+  householdAmountDue: billCalc.value.totalAmountDue,
+  householdTotalKwh: billCalc.value.totalKwhUsed,
+}));
+
 const onDialogHide = () => {
   calculatedBill.value = null;
   ratePerKwh.value = null;
@@ -180,7 +163,6 @@ const calculateBill = () => {
   }
   ratePerKwh.value = (billCalc.value.totalAmountDue / billCalc.value.totalKwhUsed).toFixed(2);
   calculatedBill.value = (ratePerKwh.value * parseFloat(props.energyStats.total)).toFixed(2);
-  $q.notify({ type: 'positive', message: 'Bill calculated successfully!', icon: 'check_circle' });
 };
 
 const saveAsImage = async () => {
@@ -188,19 +170,11 @@ const saveAsImage = async () => {
   savingImage.value = true;
 
   try {
-    if (!window.html2canvas) {
-      await new Promise((resolve, reject) => {
-        const s = document.createElement('script');
-        s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
-        s.onload = resolve;
-        s.onerror = reject;
-        document.head.appendChild(s);
-      });
-    }
-
-    const canvas = await window.html2canvas(billResultRef.value, {
+    const canvas = await html2canvas(billResultRef.value, {
       backgroundColor: '#ffffff',
-      scale: 2
+      scale: 2,
+      // Always export the light version of the card, even in dark mode.
+      onclone: (doc) => doc.body.classList.remove('body--dark'),
     });
 
     const dataUrl = canvas.toDataURL('image/png');
@@ -227,7 +201,7 @@ const saveAsImage = async () => {
         calculatedBill: parseFloat(calculatedBill.value),
         savedAt: new Date().toISOString()
       });
-      $q.notify({ type: 'info', message: 'Bill record saved to cloud!', icon: 'cloud_done' });
+      $q.notify({ type: 'positive', message: 'Bill saved to your bill history', icon: 'cloud_done' });
       emit('update:modelValue', false);
     }
 
@@ -240,165 +214,61 @@ const saveAsImage = async () => {
 </script>
 
 <style scoped>
-.bill-calculator-card {
-  width: 92vw;
-  max-width: 460px;
-  border-radius: 16px !important;
-  overflow: hidden;
+.calc-form {
   display: flex;
   flex-direction: column;
-  max-height: 92vh;
-}
-
-/* Header */
-.modal-header {
-  display: flex;
-  align-items: center;
   gap: 14px;
-  padding: 20px 20px 20px 24px;
-  background: linear-gradient(135deg, #1565c0 0%, #1976d2 60%, #1e88e5 100%);
 }
-
-.header-icon-wrap {
+.calc-intro {
+  margin: 0 0 4px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--app-muted);
+}
+.calc-intro b {
+  color: var(--app-ink);
+}
+.calc-preview {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.18);
-  flex-shrink: 0;
-}
-
-/* Inputs */
-.input-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: #555;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 6px;
-  display: flex;
-  align-items: center;
-}
-
-.styled-input :deep(.q-field__control) {
-  border-radius: 10px;
-  background: #f7f9fc;
-}
-
-/* Result card */
-.result-card {
-  border-radius: 16px;
-  background: linear-gradient(145deg, #f0f7ff 0%, #f0fff4 100%);
-  border: 1.5px solid #90caf9;
-  padding: 18px 18px 16px;
-  overflow: hidden;
-}
-
-.result-card-header {
-  display: flex;
-  align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 14px;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  border: 1px dashed var(--app-border-strong);
+  background: var(--app-surface-2);
+  transition: border-color 0.2s, background 0.2s;
 }
-
-.result-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: #1a1a1a;
-  margin-bottom: 3px;
+.calc-preview--ready {
+  border-style: solid;
+  border-color: transparent;
+  background: var(--tone-cost-bg);
 }
-
-.result-date {
-  display: flex;
-  align-items: center;
+.calc-preview-label {
   font-size: 12px;
-  color: #777;
+  color: var(--app-muted);
 }
-
-.result-icon {
-  opacity: 0.2;
-}
-
-/* 4-stat grid */
-.stat-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.stat-chip {
-  background: white;
-  border-radius: 10px;
-  padding: 10px 12px;
-  border: 1px solid #e3eaf5;
-}
-
-.stat-chip-label {
-  font-size: 11px;
-  color: #888;
-  font-weight: 500;
-  margin-bottom: 4px;
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
-}
-
-.stat-chip-value {
-  font-size: 16px;
+.calc-preview-value {
+  font-size: 18px;
   font-weight: 700;
-  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--app-ink);
 }
-
-.stat-chip-value.blue { color: #1565c0; }
-.stat-chip-value.teal { color: #00796b; }
-
-/* Cost result */
-.result-cost-section {
-  background: white;
-  border-radius: 12px;
-  border: 1px solid #c8e6c9;
-  text-align: center;
-  padding: 14px 12px 12px;
+.calc-preview-cost {
+  color: var(--tone-cost);
 }
-
-.result-cost-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: #888;
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
-  margin-bottom: 4px;
+.calc-result {
+  padding: 4px;
+  background: var(--app-surface);
 }
-
-.result-amount {
-  font-size: 2.8rem;
-  font-weight: 800;
-  color: #2e7d32;
-  line-height: 1.1;
-  letter-spacing: -1.5px;
+.calc-result :deep(.bill-card) {
+  box-shadow: none;
 }
-
-.result-sub {
-  font-size: 11px;
-  color: #aaa;
-  margin-top: 4px;
-}
-
-/* Action btn */
-.action-btn {
-  border-radius: 8px;
-  padding: 6px 20px;
-  font-weight: 600;
-}
-
-/* Transition */
 .slide-fade-enter-active {
-  transition: all 0.3s ease;
+  transition: all 0.3s var(--ease-out);
 }
 .slide-fade-enter-from {
-  opacity: 0;
   transform: translateY(10px);
+  opacity: 0;
 }
 </style>

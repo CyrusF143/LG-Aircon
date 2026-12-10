@@ -12,7 +12,7 @@ export default defineConfig((ctx) => {
     // app boot file (/src/boot)
     // --> boot files are part of "main.js"
     // https://v2.quasar.dev/quasar-cli-vite/boot-files
-    boot: ['pinia', 'firebase'],
+    boot: ['theme', 'pinia', 'firebase', 'themeSync'],
 
     // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#css
     css: ['app.scss'],
@@ -27,8 +27,9 @@ export default defineConfig((ctx) => {
       // 'line-awesome',
       // 'roboto-font-latin-ext', // this or either 'roboto-font', NEVER both!
 
-      'roboto-font', // optional, you are not bound to it
-      'material-icons', // optional, you are not bound to it
+      // Inter is self-hosted via @fontsource-variable/inter (src/boot/theme.js).
+      // Plain icon names map to Material Symbols in src/boot/theme.js.
+      'material-symbols-outlined',
     ],
 
     // Full list of options: https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#build
@@ -101,9 +102,15 @@ export default defineConfig((ctx) => {
 
     // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#framework
     framework: {
-      config: {},
+      config: {
+        dark: 'auto', // the saved choice is applied in src/boot/theme.js
+        notify: {
+          position: 'top',
+          timeout: 3000,
+        },
+      },
 
-      // iconSet: 'material-icons', // Quasar icon set
+      iconSet: 'material-symbols-outlined', // Quasar's own icons (date picker arrows, etc.)
       // lang: 'en-US', // Quasar language pack
 
       // For special cases outside of where the auto-import strategy can have an impact
@@ -114,9 +121,7 @@ export default defineConfig((ctx) => {
       // directives: [],
 
       // Quasar plugins
-      plugins: [
-        'Notify', // Add this line
-      ],
+      plugins: ['Notify', 'Dialog', 'LocalStorage', 'Dark'],
     },
 
     // animations: 'all', // --- includes all animations

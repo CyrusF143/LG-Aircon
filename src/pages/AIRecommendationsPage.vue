@@ -1,394 +1,123 @@
 <template>
-  <q-page class="ai-page">
-
-      <!-- Header -->
-      <div class="ai-header sticky-header">
-        <div class="ai-header-inner">
-          <q-btn flat dense round icon="arrow_back" color="white" @click="goBack" class="q-mr-sm" />
-          <div class="ai-header-icon">
-            <q-icon name="psychology" size="22px" color="white" />
-          </div>
-          <div class="ai-header-text">
-            <div class="ai-header-title">AI-Powered Insights</div>
-            <div class="ai-header-sub">{{ deviceName }} • {{ deviceType }}</div>
-          </div>
-          <q-space />
-          <q-btn flat round icon="history" color="white" @click="showHistoryDrawer = true; fetchChatSessions()">
-            <q-tooltip>Chat History</q-tooltip>
+  <q-page :style-fn="fillHeight" class="ai-page">
+    <div class="app-container ai-shell fade-up">
+      <PageHeader title="AI Insights" :subtitle="deviceName === deviceType ? deviceName : `${deviceName} · ${deviceType}`">
+        <template #status>
+          <StatusPill label="Gemini" tone="ai" icon="auto_awesome" />
+        </template>
+        <template #actions>
+          <q-btn flat round icon="history" class="text-muted" aria-label="Chat history" @click="showHistoryDrawer = true; fetchChatSessions()">
+            <q-tooltip>Chat history</q-tooltip>
           </q-btn>
-          <q-btn flat round icon="settings" color="white" @click="showApiKeyDialog = true">
-            <q-tooltip>API Settings</q-tooltip>
+          <q-btn flat round icon="tune" class="text-muted" aria-label="AI settings" @click="showApiKeyDialog = true">
+            <q-tooltip>AI settings</q-tooltip>
           </q-btn>
-          <q-btn flat round icon="refresh" color="white" @click="resetChat" :loading="compacting">
-            <q-tooltip>New Analysis</q-tooltip>
-          </q-btn>
-          <ProfileMenu />
-        </div>
-      </div>
+          <q-btn unelevated color="accent" icon="add_comment" :label="$q.screen.gt.xs ? 'New chat' : undefined" aria-label="New chat" :loading="compacting" @click="resetChat" />
+        </template>
+      </PageHeader>
 
-      <!-- Chat History Drawer -->
-      <q-drawer v-model="showHistoryDrawer" side="right" overlay bordered :width="320" class="history-drawer">
-        <div class="history-drawer-header">
-          <div class="history-drawer-title">
-            <q-icon name="history" size="18px" class="q-mr-sm" />Chat History
-          </div>
-          <q-btn flat round dense icon="close" color="white" @click="showHistoryDrawer = false" />
-        </div>
+      <div class="ai-grid">
+        <!-- Context rail -->
+        <aside class="app-panel ai-context" :class="{ 'ai-context--open': showContext }">
+          <button type="button" class="ai-context-toggle lt-md" :aria-expanded="showContext ? 'true' : 'false'" @click="showContext = !showContext">
+            <q-icon name="insights" size="18px" />
+            <span class="ai-context-toggle-text">
+              <b>{{ formatAnalysisPeriod() }}</b>
+              <template v-if="energyStats"> · {{ energyStats.total }} kWh</template>
+              <template v-if="currentWeather"> · {{ currentWeather.temperature }}°C</template>
+            </span>
+            <q-icon :name="showContext ? 'expand_less' : 'expand_more'" size="20px" />
+          </button>
 
-        <div class="history-drawer-body">
-          <!-- Loading -->
-          <div v-if="loadingHistory" class="text-center q-pa-lg">
-            <q-spinner color="purple" size="32px" />
-            <div class="text-caption text-grey-5 q-mt-sm">Loading sessions...</div>
-          </div>
+          <div class="ai-context-body">
+            <div>
+              <div class="eyebrow">What the AI sees</div>
+              <div class="ai-period">
+                <q-icon name="calendar_month" size="18px" />
+                {{ formatAnalysisPeriod() }}
+              </div>
+            </div>
 
-          <!-- Empty -->
-          <div v-else-if="chatSessions.length === 0" class="text-center q-pa-xl text-grey-5">
-            <q-icon name="chat_bubble_outline" size="40px" color="grey-4" />
-            <div class="q-mt-sm text-caption">No saved sessions yet</div>
-          </div>
-
-          <!-- Session list -->
-          <div v-else>
-            <div
-              v-for="session in chatSessions"
-              :key="session.id"
-              class="history-session-card"
-            >
-              <div class="history-session-top">
+            <div v-if="energyStats" class="ai-stats">
+              <div class="ai-stat">
+                <IconTile icon="bolt" tone="energy" size="sm" />
                 <div>
-                  <div class="history-session-date">{{ formatSessionDate(session.savedAt) }}</div>
-                  <div class="history-session-period" v-if="session.period">
-                    <q-icon name="date_range" size="11px" class="q-mr-xs" />{{ session.period }}
-                  </div>
+                  <NumberFigure :value="energyStats.total" unit="kWh" size="sm" />
+                  <div class="ai-stat-label">Total use</div>
                 </div>
-                <q-btn flat round dense icon="delete" color="negative" size="sm" @click.stop="deleteSession(session)" />
               </div>
-              <div class="history-session-preview">{{ session.preview }}</div>
-              <div v-if="session.summary" class="history-session-summary">
-                <q-icon name="summarize" size="12px" class="q-mr-xs text-purple" />
-                {{ session.summary.slice(0, 120) }}...
+              <div class="ai-stat">
+                <IconTile icon="trending_up" tone="cost" size="sm" />
+                <div>
+                  <NumberFigure :value="energyStats.average" unit="kWh" size="sm" />
+                  <div class="ai-stat-label">Daily average</div>
+                </div>
               </div>
-              <q-btn
-                unelevated color="purple" label="Continue Chat" icon="chat" size="sm"
-                class="q-mt-sm full-width" style="border-radius:8px"
-                @click="loadSession(session)"
-              />
+              <div class="ai-stat">
+                <IconTile icon="event_available" tone="ai" size="sm" />
+                <div>
+                  <NumberFigure :value="energyStats.daysActive" size="sm" />
+                  <div class="ai-stat-label">Days active</div>
+                </div>
+              </div>
+              <div class="ai-stat">
+                <IconTile icon="local_fire_department" tone="peak" size="sm" />
+                <div>
+                  <NumberFigure :value="energyStats.maxDayKwh" unit="kWh" size="sm" />
+                  <div class="ai-stat-label">Peak day</div>
+                </div>
+              </div>
+            </div>
+            <div v-else class="ai-stats">
+              <q-skeleton v-for="i in 4" :key="i" type="rect" height="44px" />
+            </div>
+
+            <div class="ai-weather">
+              <template v-if="currentWeather">
+                <IconTile icon="partly_cloudy_day" tone="temp" size="sm" />
+                <div class="ai-weather-text">
+                  <div class="ai-weather-main">{{ currentWeather.temperature }}°C · {{ currentWeather.humidity }}% humidity</div>
+                  <div class="ai-weather-sub">{{ currentWeather.location }} · {{ currentWeather.description }}</div>
+                </div>
+              </template>
+              <template v-else-if="loadingWeather">
+                <q-spinner-dots color="grey-5" size="20px" />
+                <span class="text-muted">Getting weather…</span>
+              </template>
+              <template v-else>
+                <IconTile icon="cloud_off" tone="neutral" size="sm" />
+                <span class="text-muted">Weather unavailable</span>
+              </template>
+            </div>
+
+            <div v-if="currentSessionSummary" class="ai-summary">
+              <div class="ai-summary-head"><q-icon name="summarize" size="16px" />Previous session</div>
+              <div class="ai-summary-text">{{ currentSessionSummary }}</div>
             </div>
           </div>
-        </div>
-      </q-drawer>
+        </aside>
 
-      <div class="ai-content">
-
-      <!-- API Key Setup Dialog -->
-      <q-dialog v-model="showApiKeyDialog" :maximized="$q.screen.lt.sm" transition-show="slide-up" transition-hide="slide-down">
-        <q-card :style="$q.screen.lt.sm ? 'display:flex; flex-direction:column' : 'display:flex; flex-direction:column; min-width: 400px; max-width: 560px; max-height: 90vh; overflow: hidden'">
-          <q-card-section class="bg-purple text-white">
-            <div class="row items-center">
-              <div class="text-h6 col">
-                <q-icon name="key" class="q-mr-sm" />
-                Google Gemini API Settings
-              </div>
-              <q-btn v-if="$q.screen.lt.sm" flat round dense icon="close" color="white" v-close-popup />
-            </div>
-          </q-card-section>
-
-          <q-tabs
-            v-model="settingsTab"
-            dense
-            active-color="purple"
-            indicator-color="purple"
-            align="justify"
-            class="text-grey-7"
-            style="border-bottom: 1px solid #eee"
+        <!-- Chat -->
+        <section class="app-panel ai-chat" aria-label="AI chat">
+          <EmptyState
+            v-if="!hasApiKey"
+            icon="key"
+            tone="ai"
+            title="Add your Gemini API key"
+            text="The AI uses Google Gemini to read your usage, bills and weather and suggest ways to save."
           >
-            <q-tab name="general" icon="settings" label="General" />
-            <q-tab name="knowledge" icon="menu_book" label="Knowledge" />
-          </q-tabs>
+            <q-btn unelevated color="accent" icon="tune" label="Open AI settings" @click="showApiKeyDialog = true" />
+          </EmptyState>
 
-          <div :style="$q.screen.lt.sm ? 'flex: 1; overflow-y: auto' : 'overflow-y: auto; max-height: calc(90vh - 178px)'">
-
-          <q-tab-panels v-model="settingsTab" animated>
-          <q-tab-panel name="general" class="q-pa-none">
-          <q-card-section>
-            <div class="text-body2 q-mb-md">
-              <strong>✨ 100% FREE!</strong> Configure your Google Gemini API settings and customize the AI prompt.
-            </div>
-
-            <q-input
-              v-model="apiKeyInput"
-              label="Google Gemini API Key"
-              type="password"
-              outlined
-              hint="Default key provided. Change if needed."
-              class="q-mb-md"
-            >
-              <template v-slot:prepend>
-                <q-icon name="vpn_key" />
-              </template>
-            </q-input>
-
-            <!-- Model Selection -->
-            <q-select
-              v-model="selectedModel"
-              :options="availableModels"
-              label="AI Model"
-              outlined
-              emit-value
-              map-options
-              class="q-mb-md"
-              :loading="loadingModels"
-            >
-              <template v-slot:prepend>
-                <q-icon name="model_training" />
-              </template>
-              <template v-slot:append>
-                <q-btn
-                  flat
-                  dense
-                  round
-                  icon="refresh"
-                  size="sm"
-                  @click.stop="fetchAvailableModels"
-                  :loading="loadingModels"
-                >
-                  <q-tooltip>Refresh available models</q-tooltip>
-                </q-btn>
-              </template>
-              <template v-slot:option="scope">
-                <q-item v-bind="scope.itemProps">
-                  <q-item-section>
-                    <q-item-label>{{ scope.opt.label }}</q-item-label>
-                    <q-item-label caption>{{ scope.opt.description }}</q-item-label>
-                  </q-item-section>
-                </q-item>
-              </template>
-            </q-select>
-
-            <!-- Location Setting -->
-            <q-input
-              v-model="locationInput"
-              label="Weather Location"
-              outlined
-              hint="City used to fetch outdoor temperature for AI analysis"
-              class="q-mb-md"
-            >
-              <template v-slot:prepend>
-                <q-icon name="location_on" />
-              </template>
-              <template v-slot:append>
-                <q-btn
-                  flat dense round icon="thermostat" size="sm"
-                  @click.stop="fetchWeatherData"
-                  :loading="loadingWeather"
-                >
-                  <q-tooltip>Test location & fetch weather</q-tooltip>
-                </q-btn>
-              </template>
-            </q-input>
-
-            <!-- Weather Preview -->
-            <q-banner v-if="currentWeather" dense class="bg-blue-1 text-blue-9 q-mb-md" rounded>
-              <template v-slot:avatar>
-                <q-icon name="wb_sunny" color="orange" />
-              </template>
-              {{ currentWeather.location }}: {{ currentWeather.temperature }}°C, {{ currentWeather.humidity }}% humidity — {{ currentWeather.description }}
-            </q-banner>
-
-            <q-banner v-if="hasApiKey" dense class="bg-green-1 text-green-9" rounded>
-              <template v-slot:avatar>
-                <q-icon name="check_circle" color="green" />
-              </template>
-              <div>
-                API key is configured ✅ (1,500 free requests/day)<br>
-                <span class="text-caption">Current model: {{ availableModels.find(m => m.value === selectedModel)?.label }}</span>
-              </div>
-            </q-banner>
-          </q-card-section>
-          </q-tab-panel>
-
-          <q-tab-panel name="knowledge" class="q-pa-none">
-          <q-card-section>
-            <div class="text-body2 q-mb-md">
-              Upload manuals, guides, or notes (PDF, DOCX, image) so the AI can reference them when answering
-              your questions — e.g. what a specific error code means.
-            </div>
-
-            <q-file
-              v-model="knowledgeFileInput"
-              label="Choose a file to upload"
-              outlined
-              accept=".pdf,.doc,.docx,image/*"
-              :disable="uploadingDoc"
-              @update:model-value="uploadKnowledgeDoc"
-              class="q-mb-md"
-            >
-              <template v-slot:prepend>
-                <q-icon name="attach_file" />
-              </template>
-            </q-file>
-
-            <div v-if="uploadingDoc" class="q-mb-md">
-              <q-linear-progress indeterminate color="purple" rounded class="q-mb-xs" />
-              <div class="text-caption text-grey-7">{{ uploadStep }}</div>
-            </div>
-
-            <div v-if="loadingKnowledgeDocs" class="text-center q-pa-md">
-              <q-spinner color="purple" size="28px" />
-            </div>
-
-            <div v-else-if="knowledgeDocs.length === 0" class="text-center q-pa-lg text-grey-5">
-              <q-icon name="menu_book" size="36px" color="grey-4" />
-              <div class="q-mt-sm text-caption">No documents uploaded yet</div>
-            </div>
-
-            <q-list v-else bordered separator class="rounded-borders">
-              <q-item v-for="doc in knowledgeDocs" :key="doc.id">
-                <q-item-section avatar>
-                  <q-icon
-                    :name="doc.kind === 'pdf' ? 'picture_as_pdf' : doc.kind === 'docx' ? 'description' : doc.kind === 'image' ? 'image' : 'insert_drive_file'"
-                    color="purple"
-                  />
-                </q-item-section>
-                <q-item-section>
-                  <q-item-label lines="1">{{ doc.fileName }}</q-item-label>
-                  <q-item-label caption>{{ formatFileSize(doc.sizeBytes) }} • {{ formatSessionDate(doc.uploadedAt) }}</q-item-label>
-                </q-item-section>
-                <q-item-section side>
-                  <div class="row items-center no-wrap">
-                    <q-btn flat round dense icon="visibility" @click="viewKnowledgeDoc(doc)">
-                      <q-tooltip>View</q-tooltip>
-                    </q-btn>
-                    <q-btn flat round dense icon="delete" color="negative" @click="deleteKnowledgeDoc(doc)">
-                      <q-tooltip>Delete</q-tooltip>
-                    </q-btn>
-                  </div>
-                </q-item-section>
-              </q-item>
-            </q-list>
-          </q-card-section>
-          </q-tab-panel>
-          </q-tab-panels>
-
+          <div v-else-if="!energyStats" class="ai-waiting">
+            <q-spinner-dots color="accent" size="40px" />
+            <div class="text-muted">Loading your device's energy data…</div>
           </div>
 
-          <q-card-actions :vertical="$q.screen.lt.sm" :align="$q.screen.lt.sm ? 'stretch' : 'right'" class="q-pa-md" style="border-top: 1px solid #eee">
-            <q-btn
-              v-if="settingsTab === 'general'"
-              label="Save Settings"
-              color="purple"
-              unelevated
-              @click="saveApiKey"
-              :class="$q.screen.lt.sm ? 'q-mb-xs' : ''"
-            />
-            <q-btn
-              v-if="settingsTab === 'general' && hasApiKey"
-              label="Reset to Defaults"
-              color="grey"
-              flat
-              @click="resetToDefaults"
-              :class="$q.screen.lt.sm ? 'q-mb-xs' : ''"
-            />
-            <q-btn flat label="Cancel" v-close-popup />
-          </q-card-actions>
-        </q-card>
-      </q-dialog>
-
-
-      <!-- Quick Stats Summary -->
-      <div v-if="energyStats" class="ai-stats-card">
-        <!-- Period + weather row -->
-        <div class="ai-stats-top">
-          <div class="ai-period-label">
-            <q-icon name="date_range" size="14px" class="q-mr-xs" />
-            Analysis Period: <strong class="q-ml-xs">{{ formatAnalysisPeriod() }}</strong>
-          </div>
-          <div class="ai-weather-row" v-if="currentWeather">
-            <q-icon name="wb_sunny" color="orange" size="16px" class="q-mr-xs" />
-            <span class="ai-weather-loc">{{ currentWeather.location }}</span>
-            <span class="ai-weather-chip temp">🌡 {{ currentWeather.temperature }}°C</span>
-            <span class="ai-weather-chip humid">💧 {{ currentWeather.humidity }}%</span>
-            <span class="ai-weather-chip desc">{{ currentWeather.description }}</span>
-          </div>
-          <div v-else-if="loadingWeather" class="ai-weather-row">
-            <q-spinner-dots color="grey-5" size="sm" /><span class="text-caption text-grey-5 q-ml-xs">Fetching weather...</span>
-          </div>
-          <div v-else class="ai-weather-row text-caption text-grey-5">
-            <q-icon name="cloud_off" size="14px" class="q-mr-xs" />Weather unavailable
-          </div>
-        </div>
-
-        <!-- 4 stat chips -->
-        <div class="ai-stat-grid">
-          <div class="ai-stat-chip">
-            <div class="ai-stat-icon" style="background:#e3f2fd">
-              <q-icon name="bolt" size="18px" color="primary" />
-            </div>
-            <div class="ai-stat-value text-primary">{{ energyStats.total }} kWh</div>
-            <div class="ai-stat-label">Total Usage</div>
-          </div>
-          <div class="ai-stat-chip">
-            <div class="ai-stat-icon" style="background:#e8f5e9">
-              <q-icon name="trending_up" size="18px" color="positive" />
-            </div>
-            <div class="ai-stat-value text-positive">{{ energyStats.average }} kWh</div>
-            <div class="ai-stat-label">Daily Average</div>
-          </div>
-          <div class="ai-stat-chip">
-            <div class="ai-stat-icon" style="background:#f3e5f5">
-              <q-icon name="calendar_today" size="18px" color="purple" />
-            </div>
-            <div class="ai-stat-value text-purple">{{ energyStats.daysActive }}</div>
-            <div class="ai-stat-label">Days Active</div>
-          </div>
-          <div class="ai-stat-chip">
-            <div class="ai-stat-icon" style="background:#fce4ec">
-              <q-icon name="local_fire_department" size="18px" color="negative" />
-            </div>
-            <div class="ai-stat-value text-negative">{{ energyStats.maxDayKwh }} kWh</div>
-            <div class="ai-stat-label">Peak Day</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Chat Card -->
-      <div class="ai-chat-card">
-
-        <!-- Needs API key -->
-        <div v-if="!hasApiKey" class="ai-empty-state">
-          <div class="ai-empty-sparkle">
-            <q-icon name="auto_awesome" size="36px" color="white" />
-          </div>
-          <div class="ai-empty-title">Get Personalized Recommendations</div>
-          <div class="ai-empty-sub">Configure your Gemini API key so the AI can analyze your usage patterns and saved bill history.</div>
-          <q-btn
-            @click="showApiKeyDialog = true"
-            color="purple"
-            icon="settings"
-            label="Configure API Key"
-            unelevated
-            class="ai-analyze-btn"
-          />
-        </div>
-
-        <!-- Waiting on energy data -->
-        <div v-else-if="!energyStats" class="ai-empty-state">
-          <q-spinner color="purple" size="40px" />
-          <div class="ai-empty-sub q-mt-md">Loading device energy data...</div>
-        </div>
-
-        <!-- CopilotKit chat -->
-        <template v-else>
-          <div v-if="currentSessionSummary" class="session-summary-banner">
-            <div class="session-summary-banner-header">
-              <q-icon name="summarize" size="15px" class="q-mr-xs" />
-              Previous Session Summary
-            </div>
-            <div class="session-summary-banner-text">{{ currentSessionSummary }}</div>
-          </div>
           <CopilotChatMount
+            v-else
             ref="copilotMount"
+            class="ai-copilot"
             :api-key="apiKeyInput"
             :model="selectedModel"
             :runtime-url="runtimeUrl"
@@ -400,27 +129,174 @@
             :past-sessions="pastSessionsForAI"
             :knowledge-docs="knowledgeContextForAI"
           />
+        </section>
+      </div>
+    </div>
+
+    <!-- Chat history -->
+    <q-drawer v-model="showHistoryDrawer" side="right" overlay behavior="mobile" :width="340" class="history-drawer">
+      <div class="history-head">
+        <div class="history-title"><q-icon name="history" size="20px" />Chat history</div>
+        <q-btn flat round dense icon="close" aria-label="Close chat history" class="text-muted" @click="showHistoryDrawer = false" />
+      </div>
+      <div class="history-body">
+        <div v-if="loadingHistory" class="flex flex-center q-pa-lg">
+          <q-spinner-dots color="accent" size="32px" />
+        </div>
+        <EmptyState v-else-if="chatSessions.length === 0" compact icon="chat_bubble" tone="ai" title="No saved chats yet" text="Chats are saved when you start a new one." />
+        <div v-else class="history-list">
+          <article v-for="session in chatSessions" :key="session.id" class="history-card">
+            <div class="history-card-top">
+              <div>
+                <div class="history-date">{{ formatSessionDate(session.savedAt) }}</div>
+                <div v-if="session.period" class="history-period">
+                  <q-icon name="calendar_month" size="13px" />{{ session.period }}
+                </div>
+              </div>
+              <q-btn flat round dense icon="delete" size="sm" class="text-muted" aria-label="Delete chat" @click.stop="deleteSession(session)" />
+            </div>
+            <div class="history-preview">{{ session.preview }}</div>
+            <div v-if="session.summary" class="history-summary">{{ session.summary.slice(0, 120) }}…</div>
+            <q-btn unelevated color="accent" label="Continue chat" icon="chat" size="sm" class="full-width q-mt-sm" @click="loadSession(session)" />
+          </article>
+        </div>
+      </div>
+    </q-drawer>
+
+    <!-- Settings -->
+    <q-dialog v-model="showApiKeyDialog" :maximized="$q.screen.lt.sm" transition-show="slide-up" transition-hide="slide-down">
+      <DialogShell title="AI settings" subtitle="Google Gemini, weather and knowledge files" icon="tune" tone="ai" width="560px">
+        <template #top>
+          <q-tabs v-model="settingsTab" dense active-color="accent" indicator-color="accent" align="justify" class="settings-tabs">
+            <q-tab name="general" icon="settings" label="General" />
+            <q-tab name="knowledge" icon="menu_book" label="Knowledge" />
+          </q-tabs>
         </template>
 
-      </div>
+        <q-tab-panels v-model="settingsTab" animated class="settings-panels">
+          <q-tab-panel name="general" class="q-pa-none settings-panel">
+            <p class="settings-intro">Gemini's free tier is enough for this app. A default key is set; change it if you have your own.</p>
 
-      </div><!-- end ai-content -->
+            <q-input v-model="apiKeyInput" label="Google Gemini API key" type="password" outlined hint="Default key provided. Change if needed.">
+              <template #prepend><q-icon name="key" /></template>
+            </q-input>
 
-    <!-- Saving Progress Dialog -->
-    <q-dialog v-model="compacting" persistent>
-      <q-card class="saving-dialog-card">
-        <q-card-section class="saving-dialog-header">
-          <q-icon name="cloud_upload" size="28px" color="white" />
-          <div class="saving-dialog-title">Saving Chat</div>
-        </q-card-section>
-        <q-card-section class="saving-dialog-body">
-          <q-spinner-dots color="purple" size="36px" class="q-mb-md" />
-          <div class="saving-dialog-step">{{ savingStep }}</div>
-          <div class="saving-dialog-sub">Please wait while we compact and save your conversation...</div>
-        </q-card-section>
-      </q-card>
+            <q-select
+              v-model="selectedModel"
+              :options="availableModels"
+              label="AI model"
+              outlined
+              emit-value
+              map-options
+              :loading="loadingModels"
+            >
+              <template #prepend><q-icon name="neurology" /></template>
+              <template #append>
+                <q-btn flat dense round icon="refresh" size="sm" aria-label="Refresh models" :loading="loadingModels" @click.stop="fetchAvailableModels">
+                  <q-tooltip>Refresh available models</q-tooltip>
+                </q-btn>
+              </template>
+              <template #option="scope">
+                <q-item v-bind="scope.itemProps">
+                  <q-item-section>
+                    <q-item-label>{{ scope.opt.label }}</q-item-label>
+                    <q-item-label caption>{{ scope.opt.description }}</q-item-label>
+                  </q-item-section>
+                </q-item>
+              </template>
+            </q-select>
+
+            <q-input v-model="locationInput" label="Weather location" outlined hint="City used to get the outdoor temperature">
+              <template #prepend><q-icon name="location_on" /></template>
+              <template #append>
+                <q-btn flat dense round icon="thermostat" size="sm" aria-label="Test location" :loading="loadingWeather" @click.stop="fetchWeatherData">
+                  <q-tooltip>Test location &amp; get weather</q-tooltip>
+                </q-btn>
+              </template>
+            </q-input>
+
+            <div v-if="currentWeather" class="settings-note settings-note--info">
+              <q-icon name="partly_cloudy_day" size="18px" />
+              {{ currentWeather.location }}: {{ currentWeather.temperature }}°C, {{ currentWeather.humidity }}% humidity — {{ currentWeather.description }}
+            </div>
+            <div v-if="hasApiKey" class="settings-note settings-note--ok">
+              <q-icon name="check_circle" size="18px" />
+              <div>
+                API key is set (1,500 free requests a day).
+                <div class="text-caption">Model: {{ availableModels.find(m => m.value === selectedModel)?.label }}</div>
+              </div>
+            </div>
+          </q-tab-panel>
+
+          <q-tab-panel name="knowledge" class="q-pa-none settings-panel">
+            <p class="settings-intro">
+              Upload manuals, guides or notes (PDF, DOCX, image) so the AI can use them, e.g. to explain an error code.
+            </p>
+            <q-file
+              v-model="knowledgeFileInput"
+              label="Choose a file to upload"
+              outlined
+              accept=".pdf,.doc,.docx,image/*"
+              :disable="uploadingDoc"
+              @update:model-value="uploadKnowledgeDoc"
+            >
+              <template #prepend><q-icon name="attach_file" /></template>
+            </q-file>
+            <div v-if="uploadingDoc">
+              <q-linear-progress indeterminate color="accent" rounded class="q-mb-xs" />
+              <div class="text-caption text-muted">{{ uploadStep }}</div>
+            </div>
+            <div v-if="loadingKnowledgeDocs" class="flex flex-center q-pa-md">
+              <q-spinner-dots color="accent" size="28px" />
+            </div>
+            <EmptyState v-else-if="knowledgeDocs.length === 0" compact icon="menu_book" tone="ai" title="No documents yet" />
+            <q-list v-else class="doc-list">
+              <q-item v-for="doc in knowledgeDocs" :key="doc.id" class="doc-item">
+                <q-item-section avatar>
+                  <IconTile
+                    :icon="doc.kind === 'pdf' ? 'picture_as_pdf' : doc.kind === 'docx' ? 'description' : doc.kind === 'image' ? 'image' : 'draft'"
+                    tone="ai"
+                    size="sm"
+                  />
+                </q-item-section>
+                <q-item-section>
+                  <q-item-label lines="1">{{ doc.fileName }}</q-item-label>
+                  <q-item-label caption>{{ formatFileSize(doc.sizeBytes) }} · {{ formatSessionDate(doc.uploadedAt) }}</q-item-label>
+                </q-item-section>
+                <q-item-section side>
+                  <div class="row items-center no-wrap">
+                    <q-btn flat round dense icon="visibility" aria-label="View" @click="viewKnowledgeDoc(doc)">
+                      <q-tooltip>View</q-tooltip>
+                    </q-btn>
+                    <q-btn flat round dense icon="delete" aria-label="Delete" class="text-muted" @click="deleteKnowledgeDoc(doc)">
+                      <q-tooltip>Delete</q-tooltip>
+                    </q-btn>
+                  </div>
+                </q-item-section>
+              </q-item>
+            </q-list>
+          </q-tab-panel>
+        </q-tab-panels>
+
+        <template #actions>
+          <q-btn v-if="settingsTab === 'general' && hasApiKey" flat label="Reset to defaults" class="text-muted" @click="resetToDefaults" />
+          <q-space v-if="$q.screen.gt.xs" />
+          <q-btn v-close-popup flat label="Cancel" class="text-muted" />
+          <q-btn v-if="settingsTab === 'general'" unelevated label="Save settings" color="accent" @click="saveApiKey" />
+        </template>
+      </DialogShell>
     </q-dialog>
 
+    <!-- Saving -->
+    <q-dialog v-model="compacting" persistent>
+      <DialogShell title="Saving chat" icon="cloud_upload" tone="ai" width="360px" :closable="false">
+        <div class="saving-body">
+          <q-spinner-dots color="accent" size="36px" />
+          <div class="saving-step">{{ savingStep }}</div>
+          <div class="text-muted text-caption">Saving your conversation so you can continue it later…</div>
+        </div>
+      </DialogShell>
+    </q-dialog>
   </q-page>
 </template>
 
@@ -432,7 +308,12 @@ import { useDeviceStore } from 'src/stores/deviceStore';
 import { useAuthStore } from 'src/stores/authStore';
 import { auth, firestore } from 'src/boot/firebase';
 import { collection, getDocs, addDoc, updateDoc, query, orderBy, deleteDoc, doc } from 'firebase/firestore';
-import ProfileMenu from 'src/components/ProfileMenu.vue';
+import PageHeader from 'src/components/ui/PageHeader.vue';
+import StatusPill from 'src/components/ui/StatusPill.vue';
+import IconTile from 'src/components/ui/IconTile.vue';
+import NumberFigure from 'src/components/ui/NumberFigure.vue';
+import EmptyState from 'src/components/ui/EmptyState.vue';
+import DialogShell from 'src/components/ui/DialogShell.vue';
 import CopilotChatMount from 'src/components/CopilotChatMount.vue';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -448,9 +329,15 @@ const deviceStore = useDeviceStore();
 const authStore = useAuthStore();
 
 // Device info from route
-const deviceId = ref(route.params.deviceId || '');
-const deviceName = ref(route.query.name || 'Device');
-const deviceType = ref(route.query.type || 'Unknown');
+const deviceId = ref(route.params.deviceId || deviceStore.selectedDevice?.deviceId || '');
+// Opened from the dashboard (query) or from the navigation (selected device).
+const deviceName = ref(route.query.name || deviceStore.selectedDevice?.name || 'Device');
+const deviceType = ref(route.query.type || deviceStore.selectedDevice?.type || 'Unknown');
+
+// Phones: the context rail is collapsed by default.
+const showContext = ref(false);
+// Fill the window below the header (and above the phone tab bar).
+const fillHeight = (offset, height) => ({ height: `${height - offset}px` });
 
 // API Configuration
 const baseUrl = 'https://api-kic.lgthinq.com';
@@ -1034,11 +921,6 @@ const resetChat = async () => {
   currentSessionId.value = null;
 };
 
-// Go back
-const goBack = () => {
-  router.push('/device');
-};
-
 // API Key Management
 const saveApiKey = async () => {
   await authStore.saveAISettings({
@@ -1102,6 +984,9 @@ onMounted(async () => {
     hasApiKey.value = !!aiSettings.apiKey;
   }
 
+  // Opened from Settings → AI.
+  if (route.query.settings) showApiKeyDialog.value = true;
+
   // Load device data, weather, bill history and chat sessions in parallel
   await Promise.all([fetchDeviceData(), fetchWeatherData(), fetchBillHistory(), fetchChatSessions(), fetchKnowledgeDocs()]);
 
@@ -1117,417 +1002,331 @@ onUnmounted(async () => {
 </script>
 
 <style scoped>
-/* Page */
+/* The page fills the window so the chat can use all the height. */
 .ai-page {
-  background: #f4f6fb;
-  height: 100vh;
-  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
-
-/* Header */
-.ai-header {
-  background: linear-gradient(135deg, #5e35b1 0%, #7b1fa2 60%, #9c27b0 100%);
-  padding: 0 20px;
-}
-.ai-header-inner {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 0;
-}
-.ai-header-icon {
-  width: 42px;
-  height: 42px;
-  border-radius: 11px;
-  background: rgba(255,255,255,0.18);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.ai-header-text {
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-}
-.ai-header-title {
-  font-size: 19px;
-  font-weight: 700;
-  color: white;
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ai-header-sub {
-  font-size: 12px;
-  color: rgba(255,255,255,0.7);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Content */
-.ai-content {
-  max-width: 900px;
-  width: 100%;
-  margin: 0 auto;
-  padding: 20px 16px;
+.ai-shell {
   display: flex;
   flex-direction: column;
-  gap: 16px;
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  padding-bottom: 20px;
+}
+.ai-shell :deep(.page-header) {
+  margin-bottom: 16px;
+}
+.ai-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 1fr;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+@media (min-width: 1024px) {
+  .ai-grid {
+    grid-template-columns: 300px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 20px;
+  }
 }
 
-/* Stats card */
-.ai-stats-card {
-  background: white;
-  border-radius: 16px;
-  border: 1px solid #e8eef5;
+/* ---- Context rail ---- */
+.ai-context {
+  padding: 0;
   overflow: hidden;
-  box-shadow: 0 2px 10px rgba(0,0,0,0.05);
-  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
 }
-.ai-stats-top {
+.ai-context-toggle {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
   gap: 10px;
-  padding: 14px 18px;
-  background: linear-gradient(135deg, #f3e5f5, #ede7f6);
-  border-bottom: 1px solid #e1bee7;
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--app-muted);
+  text-align: left;
+  cursor: pointer;
 }
-.ai-period-label {
+.ai-context-toggle > .q-icon:first-child {
+  color: var(--tone-ai);
+}
+.ai-context-toggle-text {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ai-context-toggle-text b {
+  color: var(--app-ink);
+}
+.ai-context-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px;
+  overflow-y: auto;
+}
+@media (max-width: 1023px) {
+  .ai-context-body {
+    display: none;
+    padding-top: 4px;
+    max-height: 50vh;
+  }
+  .ai-context--open .ai-context-body {
+    display: flex;
+  }
+}
+.ai-period {
   display: flex;
   align-items: center;
-  font-size: 13px;
-  color: #555;
-  font-weight: 500;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--app-ink);
 }
-.ai-weather-row {
+.ai-period .q-icon {
+  color: var(--app-muted);
+}
+.ai-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 10px;
+}
+@media (min-width: 1024px) {
+  .ai-stats {
+    grid-template-columns: 1fr;
+  }
+}
+.ai-stat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.ai-stat-label {
+  font-size: 12px;
+  color: var(--app-muted);
+}
+.ai-weather {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  background: var(--app-surface-2);
+  border: 1px solid var(--app-border);
+  font-size: 13px;
+}
+.ai-weather-text {
+  min-width: 0;
+}
+.ai-weather-main {
+  font-weight: 650;
+  color: var(--app-ink);
+}
+.ai-weather-sub {
+  font-size: 12px;
+  color: var(--app-muted);
+  text-transform: capitalize;
+}
+.ai-summary {
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--tone-ai-bg);
+}
+.ai-summary-head {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
-}
-.ai-weather-loc {
   font-size: 12px;
-  font-weight: 600;
-  color: #444;
-}
-.ai-weather-chip {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 3px 8px;
-  border-radius: 20px;
-}
-.ai-weather-chip.temp   { background: #fff3e0; color: #e65100; }
-.ai-weather-chip.humid  { background: #e3f2fd; color: #1565c0; }
-.ai-weather-chip.desc   { background: #f5f5f5; color: #555; }
-
-/* 4-stat grid */
-.ai-stat-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-}
-.ai-stat-chip {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 16px 10px;
-  border-right: 1px solid #f0f4f8;
-  text-align: center;
-}
-.ai-stat-chip:last-child { border-right: none; }
-.ai-stat-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 8px;
-}
-.ai-stat-value {
-  font-size: 18px;
-  font-weight: 800;
-  line-height: 1.1;
-  margin-bottom: 3px;
-}
-.ai-stat-label {
-  font-size: 10px;
-  color: #999;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  font-weight: 500;
-}
-
-/* Chat card */
-.ai-chat-card {
-  background: white;
-  border-radius: 16px;
-  border: 2px solid #ce93d8;
-  overflow: hidden;
-  box-shadow: 0 2px 12px rgba(156, 39, 176, 0.08);
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* Empty state */
-.ai-empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 52px 24px;
-  text-align: center;
-  flex: 1;
-  min-height: 0;
-}
-.ai-empty-sparkle {
-  width: 72px;
-  height: 72px;
-  border-radius: 20px;
-  background: linear-gradient(135deg, #7b1fa2, #9c27b0);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 18px;
-  box-shadow: 0 6px 20px rgba(156, 39, 176, 0.3);
-}
-.ai-empty-title {
-  font-size: 18px;
-  font-weight: 700;
-  color: #1a1a1a;
-  margin-bottom: 8px;
-}
-.ai-empty-sub {
-  font-size: 13px;
-  color: #888;
-  max-width: 400px;
-  line-height: 1.6;
-  margin-bottom: 24px;
-}
-.ai-analyze-btn {
-  border-radius: 12px;
-  padding: 10px 28px;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-}
-
-/* Chat messages */
-.ai-chat-messages {
-  overflow-y: auto;
-  padding: 18px;
-}
-.ai-msg-label {
-  font-size: 11px;
-  color: #aaa;
+  font-weight: 650;
+  color: var(--tone-ai);
   margin-bottom: 4px;
-  display: flex;
-  align-items: center;
 }
-.ai-bubble-user {
-  background: linear-gradient(135deg, #7b1fa2, #9c27b0);
-  color: white;
-  padding: 12px 16px;
-  border-radius: 14px 14px 2px 14px;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-size: 14px;
+.ai-summary-text {
+  font-size: 12.5px;
   line-height: 1.5;
+  color: var(--app-ink);
+  max-height: 160px;
+  overflow-y: auto;
 }
-.ai-bubble-ai {
-  background: #f5f0ff;
-  color: #2d2d2d;
-  padding: 12px 16px;
-  border-radius: 14px 14px 14px 2px;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-size: 14px;
-  line-height: 1.6;
-  border: 1px solid #e1bee7;
-}
-.ai-bubble-typing { padding: 10px 16px; }
 
-/* Input bar */
-/* Restored session summary banner */
-.session-summary-banner {
-  background: linear-gradient(135deg, #f3e5f5, #ede7f6);
-  border: 1.5px solid #ce93d8;
-  border-radius: 12px;
-  padding: 12px 14px;
-  margin-bottom: 18px;
-}
-.session-summary-banner-header {
+/* ---- Chat ---- */
+.ai-chat {
   display: flex;
-  align-items: center;
-  font-size: 11px;
-  font-weight: 700;
-  color: #6a1b9a;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 8px;
-}
-.session-summary-banner-text {
-  font-size: 13px;
-  color: #444;
-  line-height: 1.6;
-  margin-bottom: 8px;
-}
-.session-summary-banner-footer {
-  display: flex;
-  align-items: center;
-  font-size: 11px;
-  color: #9e9e9e;
-  font-style: italic;
-}
-
-.ai-input-bar {
-  padding: 10px 14px 12px;
-}
-.ai-image-preview { margin-bottom: 8px; }
-
-/* Responsive */
-@media (max-width: 599px) {
-  .ai-content { padding: 10px 10px; gap: 10px; }
-
-  .ai-stat-grid { grid-template-columns: repeat(4, 1fr); }
-  .ai-stat-chip { padding: 8px 2px; }
-  .ai-stat-icon { width: 22px; height: 22px; margin-bottom: 3px; }
-  .ai-stat-icon .q-icon { font-size: 12px; }
-  .ai-stat-value { font-size: 11px; margin-bottom: 1px; white-space: nowrap; }
-  .ai-stat-label { font-size: 6.5px; letter-spacing: 0.1px; }
-
-  .ai-stats-top { flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 10px; }
-  .ai-period-label { font-size: 11px; }
-  .ai-weather-row { gap: 4px; }
-  .ai-weather-loc { font-size: 11px; }
-  .ai-weather-chip { font-size: 10px; padding: 2px 6px; }
-
-  .ai-header { padding: 0 10px; }
-  .ai-header-inner { gap: 6px; padding: 10px 0; }
-  .ai-header-icon { width: 34px; height: 34px; }
-  .ai-header-title { font-size: 15px; }
-  .ai-header-sub { font-size: 11px; }
-}
-
-/* History drawer */
-/* Saving dialog */
-.saving-dialog-card {
-  border-radius: 16px;
+  flex-direction: column;
+  min-height: 420px;
   overflow: hidden;
-  min-width: 280px;
-  text-align: center;
+  padding: 0;
 }
-.saving-dialog-header {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 16px 20px;
-  background: linear-gradient(135deg, #5e35b1, #9c27b0);
+@media (min-width: 1024px) {
+  .ai-chat {
+    min-height: 0;
+  }
 }
-.saving-dialog-title {
-  font-size: 16px;
-  font-weight: 700;
-  color: white;
+.ai-chat :deep(.empty) {
+  margin: auto;
 }
-.saving-dialog-body {
+.ai-waiting {
+  margin: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 24px 20px 20px;
+  gap: 12px;
+  font-size: 13.5px;
 }
-.saving-dialog-step {
-  font-size: 14px;
-  font-weight: 600;
-  color: #6a1b9a;
-  margin-bottom: 6px;
+.ai-copilot {
+  flex: 1;
+  min-height: 0;
 }
-.saving-dialog-sub {
-  font-size: 12px;
-  color: #aaa;
+/* CopilotKit theme from our tokens (light + dark). */
+.ai-copilot {
+  --copilot-kit-primary-color: var(--app-accent);
+  --copilot-kit-contrast-color: #ffffff;
+  --copilot-kit-background-color: var(--app-surface);
+  --copilot-kit-input-background-color: var(--app-surface-2);
+  --copilot-kit-secondary-color: var(--app-surface-2);
+  --copilot-kit-secondary-contrast-color: var(--app-ink);
+  --copilot-kit-separator-color: var(--app-border);
+  --copilot-kit-muted-color: var(--app-muted);
+  font-family: inherit;
 }
 
-/* History drawer */
-.history-drawer-header {
+/* ---- History drawer ---- */
+.history-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px;
-  background: linear-gradient(135deg, #5e35b1, #9c27b0);
+  height: 64px;
+  padding: 0 14px 0 20px;
+  border-bottom: 1px solid var(--app-border);
 }
-.history-drawer-title {
+.history-title {
   display: flex;
   align-items: center;
+  gap: 8px;
   font-size: 15px;
-  font-weight: 700;
-  color: white;
+  font-weight: 650;
+  color: var(--app-ink);
 }
-.history-drawer-body {
-  padding: 12px;
-  overflow-y: auto;
-  height: calc(100% - 56px);
+.history-title .q-icon {
+  color: var(--tone-ai);
 }
-.history-session-card {
-  background: #faf5ff;
-  border: 1.5px solid #e1bee7;
-  border-radius: 12px;
-  padding: 12px;
-  margin-bottom: 10px;
-  cursor: pointer;
-  transition: box-shadow 0.15s ease;
+.history-body {
+  padding: 14px;
 }
-.history-session-card:hover {
-  box-shadow: 0 4px 12px rgba(156,39,176,0.12);
-}
-.history-session-top {
+.history-list {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
+  gap: 10px;
+}
+.history-card {
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--app-border);
+  background: var(--app-surface-2);
+}
+.history-card-top {
+  display: flex;
   justify-content: space-between;
-  margin-bottom: 6px;
+  align-items: flex-start;
+  gap: 8px;
 }
-.history-session-date {
-  font-size: 12px;
-  font-weight: 700;
-  color: #6a1b9a;
+.history-date {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--app-ink);
 }
-.history-session-period {
-  font-size: 11px;
-  color: #aaa;
+.history-period {
   display: flex;
   align-items: center;
-}
-.history-session-preview {
+  gap: 4px;
   font-size: 12px;
-  color: #444;
-  line-height: 1.5;
-  margin-bottom: 6px;
+  color: var(--app-muted);
+}
+.history-preview {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--app-ink);
   display: -webkit-box;
   -webkit-line-clamp: 2;
-  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.history-session-summary {
-  font-size: 11px;
-  color: #888;
-  line-height: 1.4;
-  background: white;
-  border-radius: 6px;
-  padding: 6px 8px;
-  border: 1px solid #f0e6ff;
+.history-summary {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+/* ---- Settings dialog ---- */
+.settings-tabs {
+  color: var(--app-muted);
+  border-bottom: 1px solid var(--app-border);
+  margin: 0 22px;
+}
+.settings-panels {
+  background: transparent;
+}
+.settings-panel {
   display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 14px !important;
+}
+.settings-intro {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--app-muted);
+}
+.settings-note {
+  display: flex;
+  gap: 10px;
   align-items: flex-start;
-  gap: 2px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  color: var(--app-ink);
+}
+.settings-note--info {
+  background: var(--tone-temp-bg);
+}
+.settings-note--info .q-icon {
+  color: var(--tone-temp);
+}
+.settings-note--ok {
+  background: var(--tone-positive-bg);
+}
+.settings-note--ok .q-icon {
+  color: var(--tone-positive);
+}
+.doc-list {
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-lg);
+  padding: 4px;
+}
+
+/* ---- Saving dialog ---- */
+.saving-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0 6px;
+  text-align: center;
+}
+.saving-step {
+  font-weight: 650;
+  color: var(--app-ink);
 }
 </style>

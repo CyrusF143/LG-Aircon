@@ -1,25 +1,35 @@
-// Quasar SCSS (& Sass) Variables
-// --------------------------------------------------
-// To customize the look and feel of this app, you can override
-// the Sass/SCSS variables found in Quasar's source Sass/SCSS files.
+// Quasar SCSS variables: brand colours and component defaults.
+// Colour tokens used by pages/components live in tokens.scss (CSS custom
+// properties, with a dark set). Keep these in sync with docs/ui-redesign-plan.md §3.2.
 
-// Check documentation for full list of Quasar variables
+$primary: #2563eb; // blue-600
+$secondary: #0891b2; // cyan-600
+$accent: #7c3aed; // violet-600, AI features only
 
-// Your own variables (that are declared here) and Quasar's own
-// ones will be available out of the box in your .vue/.scss/.sass files
+$dark: #0f1a2e; // dark surface
+$dark-page: #070e1c; // dark page
 
-// It's highly recommended to change the default colors
-// to match your app's branding.
-// Tip: Use the "Theme Builder" on Quasar's documentation website.
+$positive: #16a34a;
+$negative: #dc2626;
+$info: #0284c7;
+$warning: #d97706;
 
-$primary: #1976d2;
-$secondary: #26a69a;
-$accent: #9c27b0;
+$typography-font-family: 'Inter Variable', 'Inter', -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+$generic-border-radius: 12px;
+$button-border-radius: 12px;
+$button-font-weight: 600;
 
-$dark: #1d1d1d;
-$dark-page: #121212;
+$separator-color: #e3eaf5;
+$separator-dark-color: rgba(255, 255, 255, 0.1);
 
-$positive: #21ba45;
-$negative: #c10015;
-$info: #31ccec;
-$warning: #f2c037;
+$tooltip-color: #f8fafc;
+$tooltip-background: #0b1f4b;
+$tooltip-padding: 6px 10px;
+$tooltip-border-radius: 8px;
+$tooltip-fontsize: 12px;
+
+$dimmed-background: rgba(11, 31, 75, 0.35);
+
+$button-padding: 6px 16px;
+$button-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+$button-shadow-active: 0 2px 8px rgba(15, 23, 42, 0.14);

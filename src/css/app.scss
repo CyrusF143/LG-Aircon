@@ -1,22 +1,113 @@
-// app global css in SCSS form
+// App-wide styles. Design: docs/ui-redesign-plan.md
+@use './tokens.scss';
+@use './quasar-overrides.scss';
 
-// Hide scrollbar globally while keeping scroll functionality
-* {
-  scrollbar-width: none; // Firefox
-  -ms-overflow-style: none; // IE/Edge
+// ---- Shared utility classes -------------------------------------------------
+
+// Big number with tabular digits
+.tabular {
+  font-variant-numeric: tabular-nums;
 }
-*::-webkit-scrollbar {
-  display: none; // Chrome/Safari
+
+.text-ink {
+  color: var(--app-ink) !important;
+}
+.text-muted {
+  color: var(--app-muted) !important;
+}
+.text-faint {
+  color: var(--app-faint) !important;
 }
 
-// .q-card__section--vert {
-//   padding: 12px;
-// }
+// Standard panel surface (AppPanel uses this; also usable directly).
+.app-panel {
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--panel-shadow);
+  color: var(--app-ink);
+}
 
-.sticky-header {
-  position: sticky;
-  top: 0;
-  z-index: 100;
-  margin: -16px -16px 0 -16px;
-  border-radius: 0 !important;
+// Small uppercase label above groups
+.eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--app-faint);
+}
+
+// Responsive auto-fit grid for tiles/cards
+.app-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(var(--grid-min, 220px), 1fr));
+}
+
+// ---- Page container --------------------------------------------------------
+// 1280px wide, up to 1680px on large monitors so wide screens aren't mostly margin.
+.app-container {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 20px 16px 40px;
+}
+@media (min-width: 600px) {
+  .app-container {
+    padding: 28px 24px 48px;
+  }
+}
+@media (min-width: 1024px) {
+  .app-container {
+    padding-left: 32px;
+    padding-right: 32px;
+  }
+}
+@media (min-width: 1536px) {
+  .app-container {
+    max-width: 1680px;
+  }
+}
+.app-container--narrow {
+  max-width: 880px;
+}
+
+// Vertical stack of page sections
+.page-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+@media (min-width: 600px) {
+  .page-stack {
+    gap: 20px;
+  }
+}
+
+// Grid of KPI tiles: 2 columns on phones, 4 on desktop
+.tile-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (min-width: 1024px) {
+  .tile-grid {
+    gap: 16px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+// Fade-up entrance for page content
+.fade-up {
+  animation: fade-up 0.4s var(--ease-out) both;
+}
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }

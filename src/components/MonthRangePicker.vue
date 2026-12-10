@@ -6,7 +6,7 @@
       <q-btn @click="changeYear(true)" dense flat round icon="navigate_next" />
     </div>
 
-    <div class="month-range-picker-hint text-caption text-grey-6 q-mb-xs text-center">
+    <div class="month-range-picker-hint text-caption q-mb-xs text-center">
       {{ selecting === 'from' ? 'Select start month' : 'Select end month' }}
     </div>
 
@@ -27,7 +27,7 @@
       </button>
     </div>
 
-    <div v-if="from || to" class="text-caption text-grey-7 q-mt-sm text-center">
+    <div v-if="from || to" class="text-caption text-muted q-mt-sm text-center">
       {{ from ? fmtDisplay(from) : '?' }} – {{ to ? fmtDisplay(to) : '?' }}
     </div>
   </div>
@@ -105,8 +105,10 @@ watch(() => props.modelValue, (val) => {
 
 <style scoped>
 .month-range-picker {
-  width: 260px;
+  width: 272px;
+  padding: 8px 6px 4px;
   user-select: none;
+  color: var(--app-ink);
 }
 .month-range-picker-header {
   display: flex;
@@ -114,37 +116,41 @@ watch(() => props.modelValue, (val) => {
   justify-content: space-between;
   margin-bottom: 4px;
 }
+.month-range-picker-hint {
+  color: var(--app-muted) !important;
+}
 .month-range-picker-months {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
 }
 .month-btn {
-  width: 30%;
-  margin: 3px 0;
-  padding: 7px 0;
+  padding: 9px 0;
   border: none;
-  border-radius: 20px;
+  border-radius: 10px;
   background: transparent;
+  color: var(--app-ink);
   cursor: pointer;
+  font: inherit;
   font-size: 13px;
+  font-weight: 500;
   transition: background 0.15s, color 0.15s;
 }
 .month-btn:hover {
-  background: rgba(25, 118, 210, 0.12);
+  background: var(--app-surface-3);
 }
 .month-current {
-  font-weight: bold;
-  color: #1976d2;
+  font-weight: 700;
+  color: var(--app-primary-ink);
 }
 .month-start,
 .month-end {
-  background: #1976d2 !important;
+  background: var(--app-primary-solid) !important;
   color: #fff !important;
-  font-weight: bold;
+  font-weight: 700;
 }
 .month-in-range {
-  background: rgba(25, 118, 210, 0.15);
-  color: #1976d2;
+  background: var(--tone-energy-bg);
+  color: var(--app-primary-ink);
 }
 </style>

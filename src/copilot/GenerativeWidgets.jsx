@@ -19,18 +19,19 @@ import {
 const CATEGORICAL = ['#2a78d6', '#1baf7a', '#eda100', '#008300', '#4a3aa7', '#e34948', '#e87ba4', '#eb6834'];
 
 const wrapperStyle = {
-  '--surface-1': '#fcfcfb',
-  '--text-primary': '#0b0b0b',
-  '--text-secondary': '#52514e',
-  '--muted': '#898781',
-  '--gridline': '#e1e0d9',
-  '--baseline': '#c3c2b7',
+  // App design tokens (src/css/tokens.scss), so widgets follow light/dark mode.
+  '--surface-1': 'var(--app-surface-2, #fcfcfb)',
+  '--text-primary': 'var(--app-ink, #0b0b0b)',
+  '--text-secondary': 'var(--app-muted, #52514e)',
+  '--muted': 'var(--app-faint, #898781)',
+  '--gridline': 'var(--chart-grid, #e1e0d9)',
+  '--baseline': 'var(--chart-axis, #c3c2b7)',
   background: 'var(--surface-1)',
-  border: '1px solid rgba(11,11,11,0.10)',
-  borderRadius: 12,
+  border: '1px solid var(--app-border, rgba(11,11,11,0.10))',
+  borderRadius: 14,
   padding: '14px 16px',
   margin: '4px 0',
-  fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
+  fontFamily: 'inherit',
 };
 
 const titleStyle = {

@@ -1,9 +1,9 @@
 <template>
   <q-page :style-fn="fillHeight" class="ai-page">
     <div class="app-container ai-shell fade-up">
-      <PageHeader title="AI Insights" :subtitle="deviceName === deviceType ? deviceName : `${deviceName} · ${deviceType}`">
+      <PageHeader class="ai-head" title="AI Insights" :subtitle="$q.screen.lt.sm ? '' : deviceName === deviceType ? deviceName : `${deviceName} · ${deviceType}`">
         <template #status>
-          <StatusPill label="Gemini" tone="ai" icon="auto_awesome" />
+          <StatusPill v-if="$q.screen.gt.xs" label="Gemini" tone="ai" icon="auto_awesome" />
         </template>
         <template #actions>
           <q-btn flat round icon="history" class="text-muted" aria-label="Chat history" @click="showHistoryDrawer = true; fetchChatSessions()">
@@ -1171,6 +1171,33 @@ onUnmounted(async () => {
 @media (min-width: 1024px) {
   .ai-chat {
     min-height: 0;
+  }
+}
+/* Phones: the page is the window minus the top bar and the tab dock; the
+   chat takes what is left (a fixed 420px pushed the input under the dock). */
+@media (max-width: 599px) {
+  .ai-shell {
+    padding-bottom: 8px;
+  }
+  .ai-head {
+    flex-wrap: nowrap;
+    align-items: center;
+    margin-bottom: 10px !important;
+  }
+  .ai-head :deep(.page-title) {
+    font-size: 20px;
+  }
+  .ai-head :deep(.page-actions) {
+    flex-wrap: nowrap;
+  }
+  .ai-grid {
+    gap: 10px;
+  }
+  .ai-chat {
+    min-height: 220px;
+  }
+  .ai-context-body {
+    max-height: 32vh;
   }
 }
 .ai-chat :deep(.empty) {

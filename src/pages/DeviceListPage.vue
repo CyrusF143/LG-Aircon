@@ -150,6 +150,10 @@ function choose(d) {
   gap: 14px;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
 }
+/* Let cards shrink below their content (long names, the Current chip). */
+.dl-grid > li {
+  min-width: 0;
+}
 .dl-card {
   width: 100%;
   color: inherit;
@@ -240,7 +244,20 @@ function choose(d) {
 }
 @media (max-width: 599px) {
   .dl-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dl-card {
+    gap: 12px;
+    padding: 14px;
+  }
+  .dl-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 15px;
+  }
+  .dl-name-row {
+    flex-wrap: wrap;
+    row-gap: 4px;
   }
 }
 </style>

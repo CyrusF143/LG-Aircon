@@ -2,16 +2,16 @@
 
 > Status: **Phase 1 DONE and live on Render** (since 2026-12-02, ~4:50 PM Manila).
 > **Phase 1b (hourly data from LG's private API, main source) built 2026-12-03**, waiting for the SQL + live test + deploy.
-> Phases 3–4 not started.
-> Created: 2026-12-02 · Last updated: 2026-12-03
+> **Phases 3–4 built 2026-12-11** (solar from AECC Cloud + grid/solar split in the bill calculator); waiting for the AECC settings on Render and a live test.
+> Created: 2026-12-02 · Last updated: 2026-12-11
 
 | Phase | Status |
 |---|---|
 | 1. 5-minute recorder | ✅ Built, tested, deployed, polling every 5 min. **Now the backup source.** |
 | 1b. Hourly energy from LG's private API (main source) | 🔨 Built + unit-tested; needs SQL, live test, Render settings |
 | 2. Verify update rate / lag / accuracy | ⏳ Waiting for AC use (night of Dec 2) |
-| 3. Solar data proxy | ⛔ Blocked: needs the solar API cURL |
-| 4. Billing calculation + UI | ⏸ Not started (needs Phases 2–3) |
+| 3. Solar data proxy | 🔨 Built (AECC Cloud, same API as the Solar Monitor project); needs `AECC_*` settings + live test |
+| 4. Billing calculation + UI | 🔨 Built + unit-tested; live test after Phase 3 settings |
 | 5. Extras | ⏸ Optional, later |
 
 ---
@@ -362,6 +362,30 @@ Check: solar meter grid import 296 kWh vs bill 300 kWh ✅
 
 ---
 
+## 8b. What was built for Phases 3–4 (2026-12-11)
+
+The solar system is an **Anern inverter on AECC Cloud**, the same API the Solar Monitor project (`anern_dash`) uses; its `docs/api-requests.md` documents it. So no vendor cURL was needed.
+
+| File | What it is |
+|---|---|
+| [server/aeccSolar.js](../server/aeccSolar.js) | AECC client: sign-in (token kept in memory, re-sign-in on `10000`), plant + inverter discovery, `getEnergyDataDay` (5-min curves), `getEnergyDataMonth` / `getEnergyDataYear` (daily / monthly kWh), failover across AECC's servers, `solar_day_cache` (optional) |
+| [server/acSolarBilling.js](../server/acSolarBilling.js) | The split (`splitDay`, `summarizeBill`, pure + unit-tested) and the routes |
+| [server/acHourlyEnergy.js](../server/acHourlyEnergy.js) | New `getRangeForBilling`: final saved days in one Supabase query, LG live only for the others |
+| [server/sql/solar_day_cache.sql](../server/sql/solar_day_cache.sql) | Cache table for finished solar days (optional) |
+| [src/components/BillCalculatorModal.vue](../src/components/BillCalculatorModal.vue), [src/components/BillCard.vue](../src/components/BillCard.vue), [src/lib/bills.js](../src/lib/bills.js) | Grid / solar bar, cost on grid kWh only, "solar saved", meter check, saved fields |
+
+**Calculation (per day, then summed):** the AC's **hourly** Wh (LG, §5b) × that hour's household grid share from the 5-minute curves (grid import ÷ load). An hour with fewer than 6 of its 12 uploads uses the day's share ("partly daily"); a day with no solar data counts the AC as all grid ("no solar"). Battery discharge lowers grid import, so battery-supplied AC energy counts as free. The modal applies the resulting grid share to the AC total the Energy page shows, so the numbers match the page.
+
+**Routes** (Firebase ID token): `GET /api/solar/status`, `GET /api/solar/hourly?date=` (grid share per hour, for the Hourly chart), `GET /api/billing/ac-solar?from=&to=` (≤ 32 days), `GET /api/billing/ac-solar-monthly?from=YYYY-MM&to=YYYY-MM` (≤ 24 months, Monthly chart; saved AC hours only, no LG calls; `pending` > 0 = ask again).
+
+**Why the monthly split still uses day curves:** `getEnergyDataMonth` / `getEnergyDataYear` only give daily / monthly totals. Applying a day's total grid share to the AC overstates solar badly, because the AC runs mostly at night: for Dec 1–10, 2026 it gave 5.48 kWh from solar vs 1.29 kWh hour by hour. So the month / year statistics are used only to find which days have any solar data (one call per year + one per month); `getEnergyDataDay` is fetched only for days the AC ran **and** the inverter has data.
+
+**Settings** (local `server/.env` and Render): `AECC_EMAIL`, `AECC_PASSWORD_MD5` (lowercase MD5 hex of the AECC password; the command is in `.env.example`). Optional `AECC_BASE_URL`, `AECC_PLANT_ID`, `AECC_DEVICE_SN` (found automatically). Without them the calculator works as before and says solar isn't set up.
+
+**Saved bill fields (new, optional):** `acGridKwh`, `acSolarKwh`, `solarSavings`, `solarHourlyDays`, `solarEstimatedDays`, `solarMissingDays`, `houseGridKwh`. The rate is now kept at full precision (stored to 4 decimals).
+
+**Still to do:** add the AECC settings locally and on Render; run `solar_day_cache.sql` in Supabase; live-test a bill against the AECC app; confirm net-metering (open question 2 — AECC shows 0 kWh sold so far).
+
 ## 9. Phase 5 (optional, later)
 
 - Give the AI advisor the grid/solar split ("your AC ran mostly at night on grid power…").
@@ -374,7 +398,7 @@ Check: solar meter grid import 296 kWh vs bill 300 kWh ✅
 
 | # | Question | Blocks |
 |---|---|---|
-| 1 | Solar API: cURL for `getEnergyDataDay`, vendor name, how the token is obtained and whether it expires | Phase 3 |
+| 1 | ~~Solar API~~ ✅ AECC Cloud (Anern); token ~24 h, renewed by signing in again with `AECC_EMAIL` / `AECC_PASSWORD_MD5` | — |
 | 2 | **Net metering:** do we export power to the grid? If so, does the bill show net kWh, and should export credit count? | Phase 4 |
 | 3 | Is the frontend hosted somewhere that needs the new server URL or config? | Phase 4 |
 | 4 | Is the Render service the only always-on free service on the account (750 h limit)? | Keeping the recorder running all month |
@@ -391,5 +415,6 @@ Check: solar meter grid import 296 kWh vs bill 300 kWh ✅
 | 2 | Owner | Run the SQL in Supabase; add the 9 recorder variables on Render; deploy | ✅ Done 2026-12-02 |
 | 3 | Owner | Point UptimeRobot at the poll URL (5 min); pause `/health` | ✅ Done 2026-12-02 |
 | 4 | Both | Phase 2 verification after 1–2 nights | ⏳ Next (Dec 3) |
-| 5 | Owner → Claude | Send the solar cURL → Claude builds Phase 3 | ⛔ Waiting on cURL |
-| 6 | Claude | Build Phase 4 (billing route + UI) | ⏸ After 4–5 |
+| 5 | Claude | Build Phase 3 (solar proxy) from the AECC API | 🔨 Built 2026-12-11 |
+| 6 | Claude | Build Phase 4 (billing route + UI) | 🔨 Built 2026-12-11 |
+| 7 | Owner | Add `AECC_EMAIL` + `AECC_PASSWORD_MD5` (local + Render), run `solar_day_cache.sql`, deploy | ⏳ Next |

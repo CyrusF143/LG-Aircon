@@ -34,6 +34,23 @@ export const lgAccountApi = {
   retry: () => request('POST', '/api/lg-account/retry')
 };
 
+export const solarBillingApi = {
+  /** The house's grid share per hour of one day: { hasData, dayShare, hours: [{ hour, gridShare, estimated }] } */
+  hourly: (date) => request('GET', `/api/solar/hourly?date=${encodeURIComponent(date)}`),
+  /**
+   * The AC's grid vs solar kWh for a bill's dates (inclusive, at most 32 days):
+   * { totals: { acKwh, acGridKwh, acSolarKwh, houseGridKwh, hourlyDays, estimatedDays, noSolarDays, … }, days: [...] }
+   */
+  acSolar: (from, to) =>
+    request('GET', `/api/billing/ac-solar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+  /**
+   * Grid vs solar per month (YYYY-MM, at most 24): { months: [{ month, acKwh, acGridKwh, acSolarKwh,
+   * splitDays, noSolarDays, pendingDays }], pending } — pending > 0: ask again for the rest.
+   */
+  acSolarMonthly: (from, to) =>
+    request('GET', `/api/billing/ac-solar-monthly?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+};
+
 export const acEnergyApi = {
   /** One day's 24 hours: LG live first, saved copy / recorder if LG is down. */
   hourly: (date) => request('GET', `/api/ac-energy/hourly?date=${encodeURIComponent(date)}`),

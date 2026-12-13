@@ -244,6 +244,54 @@ export function createAcHourlyEnergy({ supabase, account, lg = defaultLg, now = 
     },
 
     /**
+     * AC hours for several days (billing). Final days saved in Supabase are
+     * read in one query; only the others go through getDay (LG live, then
+     * fallback), one at a time. Returns [{ date, source, hours, untimedWh }].
+     */
+    async getRangeForBilling(uid, dates, { savedOnly = false } = {}) {
+      let deviceId = await account.deviceFor(uid);
+      if (!deviceId) {
+        const { data, error } = await supabase.from('ac_hourly_days').select('device_id')
+          .order('fetched_at', { ascending: false }).limit(1).maybeSingle();
+        if (error) throw new Error(`Supabase read failed: ${error.message}`);
+        deviceId = data?.device_id || null;
+      }
+      const saved = new Map(); // date -> 24 hours
+      if (deviceId && dates.length) {
+        const { data: days, error } = await supabase.from('ac_hourly_days').select('used_date,is_final')
+          .eq('device_id', deviceId).in('used_date', dates);
+        if (error) throw new Error(`Supabase read failed: ${error.message}`);
+        const finalDates = (days || []).filter((d) => d.is_final).map((d) => String(d.used_date).slice(0, 10));
+        if (finalDates.length) {
+          const { data: rows, error: hErr } = await supabase.from('ac_hourly_energy').select('used_date,hour,energy_wh,operation_sec')
+            .eq('device_id', deviceId).in('used_date', finalDates).limit(finalDates.length * 24 + 24);
+          if (hErr) throw new Error(`Supabase read failed: ${hErr.message}`);
+          for (const d of finalDates) saved.set(d, Array.from({ length: 24 }, (_, hour) => ({ hour, energyWh: 0, operationSec: 0, source: 'supabase' })));
+          for (const r of rows || []) {
+            const hours = saved.get(String(r.used_date).slice(0, 10));
+            if (hours && r.hour >= 0 && r.hour < 24) hours[r.hour] = { hour: r.hour, energyWh: r.energy_wh, operationSec: r.operation_sec, source: 'supabase' };
+          }
+        }
+      }
+      const out = [];
+      let live = 0;
+      for (const date of dates) {
+        if (saved.has(date)) {
+          out.push({ date, source: 'supabase', hours: saved.get(date), untimedWh: 0 });
+          continue;
+        }
+        if (savedOnly) {
+          out.push({ date, source: 'none', hours: null, untimedWh: 0 });
+          continue;
+        }
+        if (live++) await sleepFn(300); // be gentle with LG
+        const r = await this.getDay(uid, date);
+        out.push({ date, source: r.source, hours: r.hours, untimedWh: r.untimedWh || 0 });
+      }
+      return out;
+    },
+
+    /**
      * One chunk of "Sync missing data": newest missing day first, back to what
      * LG still keeps. Days with no AC use are saved from the daily totals
      * (no hourly call). Call repeatedly until done.
@@ -376,4 +424,7 @@ export function registerAcHourlyRoutes(app, supabase) {
     syncing = true;
     try { return await energy.syncMissing(req.user.uid); } finally { syncing = false; }
   }));
+
+  // Shared with the solar billing routes (server/acSolarBilling.js).
+  return { account, energy, readTz };
 }

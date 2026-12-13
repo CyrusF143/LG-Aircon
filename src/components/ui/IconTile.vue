@@ -37,6 +37,9 @@ defineProps({
 .tone-positive { --tone-c: var(--tone-positive); --tone-bg: var(--tone-positive-bg); }
 .tone-negative { --tone-c: var(--tone-negative); --tone-bg: var(--tone-negative-bg); }
 .tone-warning { --tone-c: var(--tone-warning); --tone-bg: var(--tone-warning-bg); }
+/* Same colours as the grid / solar parts of the energy bars. */
+.tone-grid { --tone-c: #db2777; --tone-bg: rgba(219, 39, 119, 0.12); }
+.tone-solar { --tone-c: #d97706; --tone-bg: rgba(245, 158, 11, 0.16); }
 .tone-brand {
   --tone-c: #fff;
   --tone-bg: linear-gradient(135deg, #38bdf8, #2563eb);

@@ -86,7 +86,7 @@
       </div>
 
       <!-- Summary -->
-      <div v-if="tiles || loading" class="tile-grid" :aria-busy="!tiles">
+      <div v-if="tiles || loading" class="tile-grid" :class="{ 'tile-grid--six': tiles?.length === 6 }" :aria-busy="!tiles">
         <template v-if="tiles">
           <StatTile v-for="t in tiles" :key="t.label" v-bind="t" />
         </template>
@@ -123,7 +123,13 @@
           <q-btn v-else flat no-caps color="primary" icon="refresh" label="Try again" :loading="loading" @click="retry" />
         </EmptyState>
 
-        <HourlyView v-else-if="view === 'hourly' && hourly.day.value" :day="hourly.day.value" :mode="mode" :height="hourlyHeight" />
+        <HourlyView
+          v-else-if="view === 'hourly' && hourly.day.value"
+          :day="hourly.day.value"
+          :mode="mode"
+          :height="hourlyHeight"
+          @split="hourSplit = $event"
+        />
 
         <template v-else-if="view !== 'hourly' && seriesBars.length">
           <UsageTable
@@ -147,12 +153,24 @@
             <template #tooltip="{ bar }">
               <div class="bc-tt-title">{{ bar.meta.title }}</div>
               <div class="bc-tt-value">{{ fmtNumber(bar.value, 2) }} kWh</div>
+              <div v-if="bar.split" class="bc-tt-split">
+                <span><i class="dot dot--grid" />Grid {{ fmtNumber(bar.split.gridKwh, 2) }}</span>
+                <span><i class="dot dot--sun" />Solar {{ fmtNumber(bar.split.solarKwh, 2) }}</span>
+              </div>
               <div v-if="canOpenDay" class="bc-tt-sub">Click to see its hours</div>
             </template>
           </BarChart>
-          <p v-if="canOpenDay" class="energy-hint">
-            <q-icon name="touch_app" size="16px" />Select a day to see it hour by hour.
-          </p>
+          <div v-if="canOpenDay || seriesSplitTotals || solarChecking" class="energy-foot">
+            <div v-if="seriesSplitTotals" class="energy-legend" aria-label="Legend">
+              <span><i class="swatch swatch--grid" />From grid <b>{{ fmtNumber(seriesSplitTotals.grid, 2) }} kWh</b></span>
+              <span><i class="swatch swatch--sun" />From solar &amp; battery <b>{{ fmtNumber(seriesSplitTotals.solar, 2) }} kWh</b></span>
+              <span v-if="seriesSplitTotals.unsplit"><i class="swatch swatch--plain" />No solar data (counted as grid)</span>
+            </div>
+            <span v-if="solarChecking" class="energy-hint"><q-spinner size="14px" />{{ solarChecking }}</span>
+            <p v-if="canOpenDay" class="energy-hint">
+              <q-icon name="touch_app" size="16px" />Select a day to see it hour by hour.
+            </p>
+          </div>
         </template>
 
         <EmptyState
@@ -172,6 +190,7 @@
       :energy-stats="stats"
       :display-date-range="storedRange"
       :period-label="rangeText"
+      :range="view === 'daily' ? days : null"
     />
   </q-page>
 </template>
@@ -218,6 +237,8 @@ import RangeField from 'src/components/energy/RangeField.vue'
 import RangeCalendar from 'src/components/energy/RangeCalendar.vue'
 import CycleSetting from 'src/components/energy/CycleSetting.vue'
 import { useBills } from 'src/composables/useBills'
+import { useRequest } from 'src/composables/useRequest'
+import { solarBillingApi } from 'src/services/acEnergyApi'
 import { useReadingDay } from 'src/composables/useReadingDay'
 import { cycleEndingIn, defaultBillRange, stepCycle } from 'src/lib/cycle'
 import MonthRangePicker from 'src/components/MonthRangePicker.vue'
@@ -375,7 +396,92 @@ watch(
   { immediate: true },
 )
 
-const { markUpdated } = usePageRefresh(() => (view.value === 'hourly' ? hourly.refresh() : usage.refresh()))
+// ---- Grid vs solar per day (daily view) ----
+// The server splits each day's AC energy hour by hour against the house's
+// grid share (same as the bill calculator); that share is applied to LG's
+// daily total shown here. Days without hourly AC data stay single-colour.
+const GRID_COLOR = '#db2777'
+const SUN_COLOR = '#f59e0b'
+const daySplit = useRequest((r) => solarBillingApi.acSolar(r.from, r.to))
+const daySplitKey = computed(() =>
+  view.value === 'daily' && !waitingForDefault.value ? `${days.value.from}|${days.value.to}` : null,
+)
+watch(daySplitKey, (k) => k && daySplit.run({ ...days.value }), { immediate: true })
+const splitByDate = computed(() => {
+  const d = daySplit.data.value
+  if (!d || view.value !== 'daily' || d.from !== days.value.from || d.to !== days.value.to) return null
+  return new Map(d.days.map((x) => [x.date, x]))
+})
+function daySplitOf(p) {
+  const s = splitByDate.value?.get(isoDay(p.date))
+  if (!s || !(s.acKwh > 0) || s.method === 'no-solar' || !(p.wh > 0)) return null
+  const share = Math.min(1, Math.max(0, s.acGridKwh / s.acKwh))
+  const kwhTotal = p.wh / 1000
+  return { gridKwh: kwhTotal * share, solarKwh: kwhTotal * (1 - share) }
+}
+// Monthly: the server splits each month's saved AC hours (the first time it
+// fetches a year of solar days in a few rounds: `pending` = ask again), and
+// that month's grid share is applied to LG's monthly total.
+const monthSplit = useRequest((r) => solarBillingApi.acSolarMonthly(r.from, r.to))
+const monthSplitKey = computed(() => (view.value === 'monthly' ? `${months.value.from}|${months.value.to}` : null))
+let monthPoll = null
+function loadMonthSplit(tries = 0) {
+  clearTimeout(monthPoll)
+  const key = monthSplitKey.value
+  if (!key) return Promise.resolve()
+  return monthSplit.run({ ...months.value }).then((d) => {
+    if (d?.pending > 0 && tries < 20 && monthSplitKey.value === key) monthPoll = setTimeout(() => loadMonthSplit(tries + 1), 500)
+  })
+}
+watch(monthSplitKey, () => loadMonthSplit(), { immediate: true })
+onBeforeUnmount(() => clearTimeout(monthPoll))
+const splitByMonth = computed(() => {
+  const d = monthSplit.data.value
+  if (!d || view.value !== 'monthly' || d.from !== months.value.from || d.to !== months.value.to) return null
+  return new Map(d.months.map((m) => [m.month, m]))
+})
+function monthSplitOf(p) {
+  const s = splitByMonth.value?.get(isoMonth(p.date))
+  if (!s || !(s.acKwh > 0) || !(p.wh > 0)) return null
+  const share = Math.min(1, Math.max(0, s.acGridKwh / s.acKwh))
+  const kwhTotal = p.wh / 1000
+  return { gridKwh: kwhTotal * share, solarKwh: kwhTotal * (1 - share) }
+}
+const seriesSplitOf = (p) => (view.value === 'monthly' ? monthSplitOf(p) : daySplitOf(p))
+const solarChecking = computed(() => {
+  if (view.value === 'daily') return daySplit.loading.value && !splitByDate.value ? 'Checking solar…' : ''
+  if (view.value !== 'monthly') return ''
+  const left = splitByMonth.value ? monthSplit.data.value.pending : 0
+  if (left > 0) return `Checking solar… ${left} day${left === 1 ? '' : 's'} left`
+  return monthSplit.loading.value && !splitByMonth.value ? 'Checking solar…' : ''
+})
+
+// Grid / solar kWh over the range shown (null until there is a split).
+// Use that can't be split (no solar data that day) counts as grid, like the
+// bill, so grid + solar always equals the total.
+const seriesSplitTotals = computed(() => {
+  if (!(view.value === 'monthly' ? splitByMonth.value : splitByDate.value)) return null
+  const t = { grid: 0, solar: 0, unsplit: 0, unsplitKwh: 0 }
+  for (const p of usage.points.value || []) {
+    if (!(p.wh > 0)) continue
+    const s = seriesSplitOf(p)
+    if (s) {
+      t.grid += s.gridKwh
+      t.solar += s.solarKwh
+    } else {
+      t.grid += p.wh / 1000
+      t.unsplitKwh += p.wh / 1000
+      t.unsplit++
+    }
+  }
+  return t.grid + t.solar > 0 ? t : null
+})
+
+const { markUpdated } = usePageRefresh(() =>
+  view.value === 'hourly'
+    ? hourly.refresh()
+    : Promise.all([usage.refresh(), view.value === 'daily' ? daySplit.run({ ...days.value }) : loadMonthSplit()]),
+)
 watch([hourly.day, usage.points], ([d, p]) => (d || p) && markUpdated())
 
 const loading = computed(() =>
@@ -402,6 +508,29 @@ const spanText = computed(() => {
 })
 const panelTitle = computed(() => ({ hourly: 'By hour', daily: 'By day', monthly: 'By month' })[view.value])
 
+const hourSplit = ref(null)
+/** "From grid" / "From solar" cards, when the range has a grid / solar split. */
+function splitTiles(t) {
+  const total = t ? t.grid + t.solar : 0
+  if (!(total > 0)) return []
+  // 1 decimal near 0 / 100%, so a little solar never reads as "0%".
+  const pct = (n) => {
+    const p = (n / total) * 100
+    return `${p > 0 && (p < 1 || p > 99) && p < 100 ? fmtNumber(p, 1) : Math.round(p)}% of the AC's energy`
+  }
+  return [
+    {
+      label: 'From grid',
+      value: fmtNumber(t.grid, 2),
+      unit: 'kWh',
+      icon: 'electrical_services',
+      tone: 'grid',
+      caption: t.unsplitKwh >= 0.005 ? `${pct(t.grid)} · incl. ${fmtNumber(t.unsplitKwh, 2)} without solar data` : pct(t.grid),
+    },
+    { label: 'From solar', value: fmtNumber(t.solar, 2), unit: 'kWh', icon: 'solar_power', tone: 'solar', caption: `${pct(t.solar)} · incl. battery` },
+  ]
+}
+
 const tiles = computed(() => {
   if (view.value === 'hourly') {
     const s = hourly.summary.value
@@ -414,6 +543,7 @@ const tiles = computed(() => {
       { label: 'Avg / active hour', value: kwh(s.avgWh), unit: 'kWh', icon: 'bolt', tone: 'brand', caption: 'Hours with use only' },
       { label: 'Peak hour', value: s.peak ? kwh(s.peak.wh) : '—', unit: s.peak ? 'kWh' : '', icon: 'local_fire_department', tone: 'peak', caption: s.peak ? fmtHourRange(s.peak.hour) : 'No use' },
       { label: 'Hours active', value: String(s.active), icon: 'schedule', tone: 'cost', caption: run },
+      ...splitTiles(hourSplit.value),
     ]
   }
   const s = usage.summary.value
@@ -425,6 +555,7 @@ const tiles = computed(() => {
     { label: monthly ? 'Avg / active month' : 'Avg / active day', value: kwh(s.avgWh), unit: 'kWh', icon: 'bolt', tone: 'brand', caption: monthly ? 'Months with use only' : 'Days with use only' },
     { label: monthly ? 'Peak month' : 'Peak day', value: s.peak ? kwh(s.peak.wh) : '—', unit: s.peak ? 'kWh' : '', icon: 'local_fire_department', tone: 'peak', caption: s.peak ? fmtKey(s.peak) : 'No use' },
     { label: monthly ? 'Months active' : 'Days active', value: String(s.active), icon: 'event_available', tone: 'cost', caption: `of ${s.count} ${monthly ? 'months' : 'days'} reported` },
+    ...splitTiles(seriesSplitTotals.value),
   ]
 })
 
@@ -436,11 +567,19 @@ const seriesBars = computed(() =>
     const title = monthly
       ? fmtMonth(p.date)
       : p.date.toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric' })
+    const split = seriesSplitOf(p)
     return {
       key: p.key,
       label: monthly ? p.date.toLocaleDateString('en-PH', { month: 'short' }) : String(p.date.getDate()),
       value: p.wh / 1000,
-      ariaLabel: `${title}: ${kwh(p.wh)} kWh`,
+      segments: split
+        ? [
+            { value: split.gridKwh, color: GRID_COLOR },
+            { value: split.solarKwh, color: SUN_COLOR },
+          ]
+        : undefined,
+      split,
+      ariaLabel: `${title}: ${kwh(p.wh)} kWh${split ? `, ${fmtNumber(split.gridKwh, 2)} from the grid, ${fmtNumber(split.solarKwh, 2)} from solar` : ''}`,
       meta: { title },
     }
   }),
@@ -543,6 +682,63 @@ const storedRange = computed(() => {
     flex-basis: 100%;
     margin-left: 0;
   }
+}
+.energy-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.energy-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 12.5px;
+  color: var(--app-muted);
+}
+.energy-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.energy-legend b {
+  color: var(--app-ink);
+  font-weight: 650;
+}
+.swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  display: inline-block;
+}
+.swatch--grid {
+  background: #db2777;
+}
+.swatch--sun {
+  background: #f59e0b;
+}
+.swatch--plain {
+  background: var(--tone-energy);
+}
+.bc-tt-split {
+  display: flex;
+  gap: 10px;
+  margin-top: 2px;
+  font-size: 12px;
+}
+.dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-radius: 50%;
+}
+.dot--grid {
+  background: #db2777;
+}
+.dot--sun {
+  background: #f59e0b;
 }
 .energy-hint {
   display: flex;

@@ -224,3 +224,20 @@ test('syncMissing: starts at the first month with usage; zero days need no hourl
 test('hourStart uses the configured offset', () => {
   assert.equal(hourStart('2026-12-01', 1, tz).toISOString(), '2026-11-30T17:00:00.000Z');
 });
+
+test('getRangeForBilling: final saved days from Supabase, others via getDay (LG live)', async () => {
+  const supabase = createFakeSupabase({
+    ac_hourly_energy: parseLgHourly(DEC1, '2026-12-01').map((h) => ({
+      device_id: 'v2-ac', used_date: '2026-12-01', hour: h.hour, energy_wh: h.energyWh, operation_sec: h.operationSec
+    })),
+    ac_hourly_days: [{ device_id: 'v2-ac', used_date: '2026-12-01', total_wh: 932, is_final: true, fetched_at: '2026-12-03T00:00:00Z' }]
+  });
+  const asked = [];
+  const lg = { getEnergyHistory: async (s, id, period, from) => { asked.push(from); return []; } };
+  const svc = createAcHourlyEnergy({ supabase, account: okAccount, lg, now: () => new Date('2026-12-03T12:00:00+08:00'), sleepFn: async () => {} });
+  const days = await svc.getRangeForBilling('u1', ['2026-12-01', '2026-12-02']);
+  assert.equal(days[0].source, 'supabase');
+  assert.equal(days[0].hours.reduce((s, h) => s + h.energyWh, 0), 932);
+  assert.equal(days[1].source, 'lg');
+  assert.deepEqual(asked, ['2026-12-02']); // the saved final day was not refetched
+});

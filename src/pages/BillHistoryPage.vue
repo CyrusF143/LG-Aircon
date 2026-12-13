@@ -30,11 +30,15 @@
 
       <template v-else>
         <!-- Summary -->
-        <div class="tile-grid">
-          <StatTile label="Total AC cost" icon="payments" tone="cost" :value="`₱${totalBill}`" :caption="`Across ${bills.length} bill${bills.length > 1 ? 's' : ''}`" />
+        <div class="tile-grid" :class="{ 'tile-grid--six': solarTotals }">
+          <StatTile label="Total AC cost" icon="payments" tone="cost" :value="`₱${totalBill}`" :caption="`Across ${bills.length} bill${bills.length > 1 ? 's' : ''}${solarSaved > 0 ? ` · solar saved ₱${money(solarSaved)}` : ''}`" />
           <StatTile label="Average per bill" icon="functions" tone="cost" :value="`₱${averageBill}`" caption="AC share of each bill" />
           <StatTile label="AC energy" icon="bolt" tone="energy" :value="totalKwh" unit="kWh" caption="Total on saved bills" />
           <StatTile label="Average rate" icon="sell" tone="peak" :value="`₱${averageRate}`" unit="/kWh" caption="From your electric bills" />
+          <template v-if="solarTotals">
+            <StatTile label="AC from grid" icon="electrical_services" tone="grid" :value="kwh(solarTotals.grid)" unit="kWh" :caption="solarTotals.gridCaption" />
+            <StatTile label="AC from solar" icon="solar_power" tone="solar" :value="kwh(solarTotals.solar)" unit="kWh" :caption="solarTotals.solarCaption" />
+          </template>
         </div>
 
         <div ref="mainEl" class="bills-main" :class="{ 'bills-main--side': sideBySide }" :style="fill ? { minHeight: `${mainMin}px` } : null">
@@ -52,6 +56,7 @@
               <div class="bc-tt-title">{{ formatDateRange(bar.meta.dateRange) }}</div>
               <div class="bc-tt-value">₱{{ money(bar.value) }}</div>
               <div class="bc-tt-sub">{{ bar.meta.deviceTotalKwh }} kWh · ₱{{ bar.meta.ratePerKwh }}/kWh</div>
+              <div v-if="bar.meta.acGridKwh != null" class="bc-tt-sub">Grid {{ kwh(bar.meta.acGridKwh) }} · Solar {{ kwh(bar.meta.acSolarKwh) }} kWh</div>
             </template>
           </BarChart>
         </AppPanel>
@@ -77,7 +82,9 @@
                 <tr>
                   <th>Period</th>
                   <th class="num">AC used</th>
-                  <th class="num">Days</th>
+                  <th class="num">From grid</th>
+                  <th class="num">From solar</th>
+                  <th class="num hide-md">Days</th>
                   <th class="num">Rate</th>
                   <th class="num">AC cost</th>
                   <th class="hide-md">Saved</th>
@@ -85,10 +92,23 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="bill in bills" :key="bill.id">
+                <tr v-for="bill in shownBills" :key="bill.id">
                   <td class="period">{{ formatDateRange(bill.dateRange) }}</td>
                   <td class="num">{{ bill.deviceTotalKwh }} <small>kWh</small></td>
-                  <td class="num">{{ bill.daysActive }}</td>
+                  <td class="num grid">
+                    <template v-if="bill.acGridKwh != null">{{ kwh(bill.acGridKwh) }} <small>kWh</small></template>
+                    <q-spinner v-else-if="solarPending(bill)" size="14px" />
+                    <span v-else class="text-muted">—</span>
+                  </td>
+                  <td class="num sun">
+                    <template v-if="bill.acSolarKwh != null">
+                      {{ kwh(bill.acSolarKwh) }} <small>kWh</small>
+                      <div v-if="bill.solarSavings > 0" class="saved-line">saved ₱{{ money(bill.solarSavings) }}</div>
+                    </template>
+                    <q-spinner v-else-if="solarPending(bill)" size="14px" />
+                    <span v-else class="text-muted">—</span>
+                  </td>
+                  <td class="num hide-md">{{ bill.daysActive }}</td>
                   <td class="num">₱{{ money(bill.ratePerKwh) }}</td>
                   <td class="num cost">₱{{ money(bill.calculatedBill) }}</td>
                   <td class="hide-md saved">{{ formatSavedAt(bill.savedAt) }}</td>
@@ -108,7 +128,7 @@
           <!-- Cards -->
           <div v-else class="bill-grid">
             <BillCard
-              v-for="bill in bills"
+              v-for="bill in shownBills"
               :key="bill.id"
               :bill="bill"
               :period="formatDateRange(bill.dateRange)"
@@ -156,6 +176,8 @@ import SegmentedControl from 'src/components/ui/SegmentedControl.vue';
 import DialogShell from 'src/components/ui/DialogShell.vue';
 import BarChart from 'src/components/charts/BarChart.vue';
 import BillCard from 'src/components/BillCard.vue';
+import { billsCsv } from 'src/lib/bills';
+import { solarBillingApi } from 'src/services/acEnergyApi';
 
 const router = useRouter();
 const $q = useQuasar();
@@ -211,6 +233,87 @@ const newBillLink = deviceStore.selectedDevice ? { path: '/energy', query: { vie
 const money = (v) => Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const totalBill = computed(() => money(bills.value.reduce((sum, b) => sum + (b.calculatedBill || 0), 0)));
+// ---- Grid / solar for each bill ----
+// Bills saved with the solar split carry it. Older ones get it worked out
+// here (shown only, never written back): the server splits the period's AC
+// hours by the house's grid share, and that share is applied to the bill's
+// AC kWh, the same way the bill calculator does.
+const DAY_RANGE = /^(\d{4})\/(\d{2})\/(\d{2})\s*–\s*(\d{4})\/(\d{2})\/(\d{2})$/;
+const round2 = (n) => Math.round(n * 100) / 100;
+const solarSplits = ref({}); // bill id -> { acGridKwh, acSolarKwh, solarSavings } | null (can't split)
+const solarLoading = ref(false);
+let splitRun = 0;
+function splitForBill(b, t) {
+  const total = Number(b.deviceTotalKwh) || 0;
+  if (!(t?.acKwh > 0) || !(total > 0)) return null;
+  const share = Math.min(1, Math.max(0, t.acGridKwh / t.acKwh));
+  const solar = total * (1 - share);
+  return {
+    acGridKwh: round2(total - solar),
+    acSolarKwh: round2(solar),
+    solarSavings: round2(solar * (Number(b.ratePerKwh) || 0)),
+    solarWorkedOut: true,
+  };
+}
+async function loadSolarSplits(list) {
+  const run = ++splitRun;
+  const todo = list.filter((b) => b.acGridKwh == null && !(b.id in solarSplits.value) && DAY_RANGE.test((b.dateRange || '').trim()));
+  if (!todo.length) return;
+  solarLoading.value = true;
+  try {
+    // One at a time, newest first (it's the list order): gentle on the solar API.
+    for (const b of todo) {
+      const m = DAY_RANGE.exec(b.dateRange.trim());
+      let split = null;
+      try {
+        const r = await solarBillingApi.acSolar(`${m[1]}-${m[2]}-${m[3]}`, `${m[4]}-${m[5]}-${m[6]}`);
+        split = splitForBill(b, r?.totals);
+      } catch {
+        return; // solar not set up or server down: leave the rest as "—"
+      } finally {
+        if (run === splitRun) solarSplits.value = { ...solarSplits.value, [b.id]: split };
+      }
+      if (run !== splitRun) return;
+    }
+  } finally {
+    if (run === splitRun) solarLoading.value = false;
+  }
+}
+const solarPending = (b) => solarLoading.value && !(b.id in solarSplits.value) && DAY_RANGE.test((b.dateRange || '').trim());
+const shownBills = computed(() =>
+  bills.value.map((b) => (b.acGridKwh == null && solarSplits.value[b.id] ? { ...b, ...solarSplits.value[b.id] } : b))
+);
+const kwh = (v) => Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Totals over all bills; a bill that can't be split counts as grid (as on
+// the bill), so grid + solar = AC energy.
+const solarTotals = computed(() => {
+  const list = shownBills.value;
+  if (!list.some((b) => b.acGridKwh != null)) return null;
+  let grid = 0;
+  let solar = 0;
+  let unsplit = 0;
+  for (const b of list) {
+    if (b.acGridKwh != null) {
+      grid += Number(b.acGridKwh) || 0;
+      solar += Number(b.acSolarKwh) || 0;
+    } else {
+      grid += Number(b.deviceTotalKwh) || 0;
+      unsplit++;
+    }
+  }
+  const total = grid + solar;
+  const pct = (n) => {
+    const p = total > 0 ? (n / total) * 100 : 0;
+    return `${p > 0 && (p < 1 || p > 99) && p < 100 ? p.toFixed(1) : Math.round(p)}%`;
+  };
+  return {
+    grid,
+    solar,
+    gridCaption: `${pct(grid)} of the AC's energy${unsplit ? ` · ${unsplit} bill${unsplit > 1 ? 's' : ''} not split` : ''}`,
+    solarCaption: solarSaved.value > 0 ? `${pct(solar)} · saved ₱${money(solarSaved.value)}` : `${pct(solar)} of the AC's energy`,
+  };
+});
+const solarSaved = computed(() => shownBills.value.reduce((sum, b) => sum + (Number(b.solarSavings) || 0), 0));
 const averageBill = computed(() =>
   money(bills.value.length ? bills.value.reduce((s, b) => s + (b.calculatedBill || 0), 0) / bills.value.length : 0)
 );
@@ -226,12 +329,15 @@ const averageRate = computed(() => {
 const shortStart = (range) => {
   const start = range?.split('–')[0]?.trim() || '';
   const seg = start.split('/').map(Number);
-  if (seg.length === 3) return new Date(seg[0], seg[1] - 1, seg[2]).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' });
-  if (seg.length === 2) return new Date(seg[0], seg[1] - 1, 1).toLocaleDateString('en-PH', { month: 'short', year: '2-digit' });
+  // "Dec '25": the bill's start month and year ("Dec 26" read like December 2026).
+  if (seg.length === 3 || seg.length === 2) {
+    const month = new Date(seg[0], seg[1] - 1, 1).toLocaleDateString('en-PH', { month: 'short' });
+    return `${month} '${String(seg[0]).slice(2)}`;
+  }
   return start;
 };
 const chartBars = computed(() =>
-  [...bills.value].reverse().map((b) => ({
+  [...shownBills.value].reverse().map((b) => ({
     key: b.id,
     label: shortStart(b.dateRange),
     value: b.calculatedBill || 0,
@@ -272,6 +378,7 @@ const downloadCardImage = async (bill) => {
       ${fact('Household use', (bill.householdTotalKwh?.toLocaleString() ?? '—') + ' kWh')}
       ${fact('Average / day', bill.avgKwhPerDay + ' kWh')}
       ${fact('Days active', bill.daysActive)}
+      ${bill.acGridKwh != null ? fact('AC from grid', kwh(bill.acGridKwh) + ' kWh') + fact('AC from solar', kwh(bill.acSolarKwh) + ' kWh' + (bill.solarSavings > 0 ? ' · saved ₱' + money(bill.solarSavings) : '')) : ''}
     </div>
     <div style="margin-top:14px;font-size:11px;color:#94a3b8;text-align:center">LG Energy Monitor</div>`;
 
@@ -292,20 +399,7 @@ const downloadCardImage = async (bill) => {
 };
 
 const downloadCSV = () => {
-  const headers = ['Date Range', 'Saved At', 'AC Electricity Cost (₱)', 'Household Amount Due (₱)', 'Household Total kWh', 'Rate per kWh (₱)', 'Device Total kWh', 'Avg kWh/day', 'Days Active', 'Peak Day kWh'];
-  const rows = bills.value.map(b => [
-    b.dateRange,
-    formatSavedAt(b.savedAt),
-    b.calculatedBill?.toFixed(2),
-    b.householdAmountDue,
-    b.householdTotalKwh,
-    b.ratePerKwh,
-    b.deviceTotalKwh,
-    b.avgKwhPerDay,
-    b.daysActive,
-    b.peakDayKwh
-  ]);
-  const csv = [headers, ...rows].map(r => r.map(v => `"${v ?? ''}"`).join(',')).join('\n');
+  const csv = billsCsv(shownBills.value, formatSavedAt);
   const blob = new Blob([csv], { type: 'text/csv' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -347,6 +441,7 @@ const fetchBills = async () => {
     const q = query(collection(firestore, 'users', currentUid, 'bills'), orderBy('savedAt', 'desc'));
     const snapshot = await getDocs(q);
     bills.value = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+    loadSolarSplits(bills.value);
   } catch (err) {
     $q.notify({ type: 'negative', message: `Failed to load bills: ${err.message}`, icon: 'error' });
   } finally {
@@ -383,6 +478,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  splitRun++; // stop any split still loading
   if (unsubscribeAuth) unsubscribeAuth();
 });
 </script>
@@ -474,6 +570,20 @@ onUnmounted(() => {
 }
 .bill-table .cost {
   font-weight: 700;
+  color: var(--tone-cost);
+}
+/* Grid / solar columns: same colours as the energy bars. */
+.bill-table .grid {
+  color: #db2777;
+  font-weight: 600;
+}
+.bill-table .sun {
+  color: #d97706;
+  font-weight: 600;
+}
+.bill-table .saved-line {
+  font-size: 11px;
+  font-weight: 500;
   color: var(--tone-cost);
 }
 .bill-table .saved {

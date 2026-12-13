@@ -9,6 +9,7 @@ import { CopilotRuntime, copilotRuntimeNodeExpressEndpoint } from '@copilotkit/r
 import { BuiltInAgent } from '@copilotkit/runtime/v2';
 import { registerLgEnergyRoutes } from './lgEnergyRecorder.js';
 import { registerAcHourlyRoutes } from './acHourlyEnergy.js';
+import { registerSolarBillingRoutes } from './acSolarBilling.js';
 
 const app = express();
 app.use(cors());
@@ -45,7 +46,11 @@ registerLgEnergyRoutes(app, supabase);
 // Hourly AC energy: LG's private API first (live), saved copy in Supabase as
 // fallback, recorder as last resort; plus the profile's "LG account" routes.
 // See server/acHourlyEnergy.js and docs/ac-solar-billing-plan.md.
-registerAcHourlyRoutes(app, supabase);
+const acHourly = registerAcHourlyRoutes(app, supabase);
+
+// Solar (AECC Cloud, Anern inverter) + the AC's grid / solar split for bills.
+// See server/aeccSolar.js, server/acSolarBilling.js and docs/ac-solar-billing-plan.md.
+registerSolarBillingRoutes(app, { supabase, energy: acHourly.energy, readTz: acHourly.readTz });
 
 async function ensureKnowledgeBucket() {
   const { data: buckets, error } = await supabase.storage.listBuckets();

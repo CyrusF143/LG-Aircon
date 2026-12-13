@@ -1,5 +1,5 @@
 // Minimal in-memory stand-in for the parts of supabase-js the server uses:
-// from(t).select().eq().gte().maybeSingle(), upsert(), update().eq(), delete().eq().
+// from(t).select().eq().gte().in().maybeSingle(), upsert(), update().eq(), delete().eq().
 
 const PRIMARY_KEYS = {
   ac_hourly_energy: ['device_id', 'used_date', 'hour'],
@@ -22,6 +22,7 @@ export function createFakeSupabase(initial = {}) {
       select() { op = op.kind === 'select' ? { kind: 'select' } : op; return q; },
       eq(col, val) { filters.push((r) => r[col] === val); return q; },
       gte(col, val) { filters.push((r) => r[col] >= val); return q; },
+      in(col, vals) { filters.push((r) => vals.includes(r[col])); return q; },
       order(col, { ascending = true } = {}) { sort = { col, dir: ascending ? 1 : -1 }; return q; },
       limit(n) { max = n; return q; },
       update(patch) { op = { kind: 'update', patch }; return q; },

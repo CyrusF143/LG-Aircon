@@ -13,6 +13,12 @@
           <rect width="5" height="5" class="bc-hatch-bg" />
           <line x1="0" y1="0" x2="0" y2="5" class="bc-hatch-line" />
         </pattern>
+        <!-- Stacked bars: segments are clipped to the bar's rounded shape -->
+        <template v-for="(b, i) in bars" :key="'c' + b.key">
+          <clipPath v-if="b.segments?.length && b.value > 0" :id="`${hatchId}-c${i}`">
+            <path :d="barPath(i, b.value)" />
+          </clipPath>
+        </template>
       </defs>
 
       <!-- Grid + y labels -->
@@ -49,8 +55,23 @@
 
       <!-- Bars -->
       <g v-for="(b, i) in bars" :key="'b' + b.key">
+        <g
+          v-if="b.value > 0 && b.segments?.length"
+          :clip-path="`url(#${hatchId}-c${i})`"
+          :class="['bc-stack', { 'bc-bar--dim': hover != null && hover !== i }]"
+        >
+          <rect
+            v-for="(s, k) in stackRects(i, b)"
+            :key="k"
+            :x="s.x"
+            :y="s.y"
+            :width="s.w"
+            :height="s.h"
+            :fill="s.color"
+          />
+        </g>
         <path
-          v-if="b.value > 0"
+          v-else-if="b.value > 0"
           :d="barPath(i, b.value)"
           :class="['bc-bar', { 'bc-bar--estimate': b.variant === 'estimate', 'bc-bar--dim': hover != null && hover !== i }]"
           :fill="b.variant === 'estimate' ? `url(#${hatchId})` : undefined"
@@ -114,7 +135,8 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 // Responsive SVG bar chart. Drawn at the container's real width (1 unit = 1px) so text
-// never stretches. Bars: [{ key, label, value (number | null = no data), variant?, ariaLabel? }]
+// never stretches. Bars: [{ key, label, value (number | null = no data), variant?, ariaLabel?,
+//   segments?: [{ value, color }] stacked bottom to top, summing to value }]
 const props = defineProps({
   bars: { type: Array, required: true },
   unit: { type: String, default: '' },
@@ -189,6 +211,24 @@ const barPath = (i, v) => {
   const y = Math.min(yOf(v), bottom - 1.5)
   const r = Math.min(5, w / 2, bottom - y)
   return `M${x},${bottom}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${bottom}Z`
+}
+
+// Stacked segments (bottom first) as rects; the bar's clip path rounds the top.
+const stackRects = (i, b) => {
+  const { gap, slot, bottom } = G.value
+  const x = slotX(i) + gap / 2
+  const w = Math.max(1, slot - gap)
+  let base = 0
+  const out = []
+  for (const s of b.segments) {
+    const v = Math.max(0, s.value || 0)
+    if (!v) continue
+    const yTop = yOf(base + v)
+    const yBottom = base === 0 ? bottom : yOf(base)
+    out.push({ x, y: yTop, w, h: Math.max(0, yBottom - yTop) + (base === 0 ? 0 : 0.5), color: s.color })
+    base += v
+  }
+  return out
 }
 
 // Thin out x labels so they don't collide (~44px each).

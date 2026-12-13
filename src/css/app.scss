@@ -96,6 +96,17 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+// Six cards (energy + grid / solar): 3 + 3, one row on wide screens.
+@media (min-width: 1024px) {
+  .tile-grid--six {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1440px) {
+  .tile-grid--six {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
 
 // Fade-up entrance for page content
 .fade-up {

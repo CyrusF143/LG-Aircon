@@ -184,7 +184,7 @@ function tokenExpiry(token) {
 // after several failed sign-ins, and every chart / bill request would
 // otherwise retry at once (keeping it locked).
 const LOCKED_WAIT_MS = 3 * 60 * 1000;   // "User is locked. Please try again in 1 minute."
-const REFUSED_WAIT_MS = 15 * 60 * 1000; // wrong email / password: retrying won't help
+const REFUSED_WAIT_MS = 5 * 60 * 1000;  // "password is incorrect": AECC may also say this while the account is locked
 
 export function createAeccClient({ http = callJson, now = () => Date.now() } = {}) {
   let session = null; // { token, expiresAt }

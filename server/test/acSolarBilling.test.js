@@ -162,3 +162,34 @@ test('month / year statistics: which months and days have solar data', () => {
   const month = { loadMap: { 29: 2.13, 30: 7.55 }, solarMap: { 29: 0.18 }, gridBuyMap: { 21: 0.05 } };
   assert.deepEqual([...daysWithSolarData('2026-11', month)], ['2026-11-21', '2026-11-29', '2026-11-30']);
 });
+
+test('AECC client: after a refused sign-in, waits before trying again', async () => {
+  process.env.AECC_EMAIL = 'me@example.com';
+  process.env.AECC_PASSWORD_MD5 = 'a'.repeat(32);
+  let t = 1_000_000;
+  let logins = 0;
+  let locked = true;
+  const http = async (url) => {
+    const path = new URL(url).pathname;
+    if (path === '/user/login') {
+      logins++;
+      return locked ? { result: 1, msg: 'User is locked. Please try again in 1 minute.' } : { result: 0, obj: { token: 'tok' } };
+    }
+    return { result: 0, obj: { loadTotal: '1.00' } };
+  };
+  const client = createAeccClient({ http, now: () => t });
+  process.env.AECC_PLANT_ID = '1';
+  process.env.AECC_DEVICE_SN = 'SN';
+  try {
+    await assert.rejects(client.getDay('2026-12-01'), /locked/);
+    await assert.rejects(client.getDay('2026-12-02'), /locked/); // no second sign-in
+    assert.equal(logins, 1);
+    t += 3 * 60 * 1000 + 1;
+    locked = false;
+    assert.equal((await client.getDay('2026-12-03')).loadTotal, '1.00');
+    assert.equal(logins, 2);
+  } finally {
+    delete process.env.AECC_PLANT_ID;
+    delete process.env.AECC_DEVICE_SN;
+  }
+});

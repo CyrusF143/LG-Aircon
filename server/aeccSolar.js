@@ -180,12 +180,20 @@ function tokenExpiry(token) {
 }
 
 /** One client per server process: token + site kept in memory. */
-export function createAeccClient({ http = callJson } = {}) {
+// After a refused sign-in, wait before trying again: AECC locks the account
+// after several failed sign-ins, and every chart / bill request would
+// otherwise retry at once (keeping it locked).
+const LOCKED_WAIT_MS = 3 * 60 * 1000;   // "User is locked. Please try again in 1 minute."
+const REFUSED_WAIT_MS = 15 * 60 * 1000; // wrong email / password: retrying won't help
+
+export function createAeccClient({ http = callJson, now = () => Date.now() } = {}) {
   let session = null; // { token, expiresAt }
   let site = null;    // { plantId, deviceSn }
   let loggingIn = null;
+  let refused = null; // { until, error }: last refused sign-in
 
   async function login(cfg) {
+    if (refused && now() < refused.until) throw refused.error;
     loggingIn ??= (async () => {
       try {
         const env = await http(`${cfg.baseUrl}/user/login`, {
@@ -194,8 +202,17 @@ export function createAeccClient({ http = callJson } = {}) {
           body: JSON.stringify({ email: cfg.email, password: cfg.passwordMd5, phoneOs: 1, phoneModel: '1.1', appVersion: 'V1.1' })
         });
         if (env?.result !== RESULT_OK || !env?.obj?.token) {
-          throw new SolarError('AUTH', `AECC sign-in failed: ${env?.msg || 'unknown error'}`);
+          const msg = env?.msg || 'unknown error';
+          const locked = /lock/i.test(msg);
+          const wait = locked ? LOCKED_WAIT_MS : REFUSED_WAIT_MS;
+          const error = new SolarError('AUTH', locked
+            ? `AECC sign-in failed: ${msg} (the server waits ${wait / 60000} min before trying again)`
+            : `AECC sign-in failed: ${msg}. Check AECC_EMAIL / AECC_PASSWORD_MD5 (next try in ${wait / 60000} min)`);
+          refused = { until: now() + wait, error };
+          console.warn(`[solar] ${error.message}`);
+          throw error;
         }
+        refused = null;
         session = { token: env.obj.token, expiresAt: tokenExpiry(env.obj.token) };
         return session.token;
       } finally {
@@ -206,7 +223,7 @@ export function createAeccClient({ http = callJson } = {}) {
   }
 
   async function token(cfg) {
-    if (session && Date.now() < session.expiresAt) return session.token;
+    if (session && now() < session.expiresAt) return session.token;
     return login(cfg);
   }
 
